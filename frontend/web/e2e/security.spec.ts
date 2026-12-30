@@ -48,7 +48,7 @@ test("legacy answers create text nodes, not executable HTML", async ({ page }) =
   await page.route("**/legacy-fixture", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: '<body><form id="askForm"><input id="tickerHidden" value="AAPL"><input id="questionInput" value="question"><button>Ask</button></form><div id="answerContainer"></div><script src="/legacy-test.js"></script></body>',
+      body: '<body><form id="researchForm"></form><form id="askForm"><input type="hidden" id="reportHidden" value="fixture"><input id="tickerHidden" value="AAPL"><input id="questionInput" value="question"><button>Ask</button></form><div id="answerContainer"></div><script src="/legacy-test.js"></script></body>',
     }),
   );
   await page.route("**/legacy-test.js", (route) =>
@@ -58,7 +58,10 @@ test("legacy answers create text nodes, not executable HTML", async ({ page }) =
     route.fulfill({
       json: {
         answer: payload,
-        sources: ["javascript:window.xssExecuted=true", "https://example.com/filing"],
+        claims: [
+          { url: "javascript:window.xssExecuted=true", quote: payload },
+          { url: "https://example.com/filing", quote: "Reported data" },
+        ],
       },
     }),
   );

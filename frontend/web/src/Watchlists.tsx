@@ -70,8 +70,12 @@ export function WatchlistsPage() {
         </form>
         {create.error && <p role="alert">{create.error.message}</p>}
         {lists.error && <p role="alert">{lists.error.message}</p>}
-        {lists.isLoading && <p role="status">Loading watchlists…</p>}
-        {lists.data?.length === 0 && <p>No watchlists yet.</p>}
+        {lists.isLoading && (
+          <p className="loading" role="status">
+            Loading watchlists…
+          </p>
+        )}
+        {lists.data?.length === 0 && <p className="empty-state">No watchlists yet.</p>}
         <label>
           Choose watchlist
           <select value={selected} onChange={(e) => setSelected(e.target.value)}>
@@ -113,7 +117,12 @@ function WatchlistDetail({ id, onDeleted }: { id: string; onDeleted: () => void 
     },
   });
   if (detail.error) return <p role="alert">{detail.error.message}</p>;
-  if (!detail.data) return <p role="status">Loading saved data…</p>;
+  if (!detail.data)
+    return (
+      <p className="loading" role="status">
+        Loading saved data…
+      </p>
+    );
   return (
     <section>
       <h2>{detail.data.name}</h2>

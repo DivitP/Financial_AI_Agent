@@ -90,7 +90,11 @@ export function ComparisonPage() {
           Uses saved runs only. No new research or provider requests. Unknown metadata is not
           inferred.
         </p>
-        {compare.isPending && <p role="status">Comparing saved data…</p>}
+        {compare.isPending && (
+          <p className="loading" role="status">
+            Comparing saved data…
+          </p>
+        )}
         {compare.error && <p role="alert">{compare.error.message}</p>}
         {result && (
           <>

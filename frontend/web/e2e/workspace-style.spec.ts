@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("plain workspace hierarchy and chart remain readable on desktop and mobile", async ({
-  page,
-}) => {
+test("workspace hierarchy and chart remain readable at each breakpoint", async ({ page }) => {
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/events"))
@@ -59,7 +57,7 @@ test("plain workspace hierarchy and chart remain readable on desktop and mobile"
       json: { id: "layout", ticker: "AAPL", asset_type: "equity", status: "completed" },
     });
   });
-  for (const width of [1280, 390]) {
+  for (const width of [1440, 1280, 1024, 820, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
     const landingSize = await page
@@ -73,6 +71,16 @@ test("plain workspace hierarchy and chart remain readable on desktop and mobile"
       await page.locator("h1").evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
     ).toBeLessThan(landingSize);
     await expect(page.locator(".history-chart")).toBeVisible();
+    const overflow = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("main *"))
+        .filter(
+          (el) =>
+            el.getBoundingClientRect().right > innerWidth + 1 &&
+            !el.closest(".chart-scroll,.table-scroll"),
+        )
+        .map((el) => el.tagName + "." + el.className + " " + el.getBoundingClientRect().right),
+    );
+    expect(overflow).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
@@ -87,4 +95,23 @@ test("plain workspace hierarchy and chart remain readable on desktop and mobile"
       "lining-nums tabular-nums",
     );
   }
+});
+
+test("compact navigation works by keyboard and preserves form state", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.goto("/");
+  await page.getByLabel(/Ticker or ETF/).fill("MSFT");
+  const menu = page.getByRole("button", { name: "Navigation menu" });
+  await menu.press("Enter");
+  const active = page.getByRole("link", { name: "New research" });
+  await expect(active).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Tab");
+  await expect(active).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await expect(active).toBeHidden();
+  await expect(page.getByLabel(/Ticker or ETF/)).toHaveValue("MSFT");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(active).toBeVisible();
+  await expect(menu).toBeHidden();
 });

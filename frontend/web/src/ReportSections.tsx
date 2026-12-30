@@ -63,7 +63,7 @@ export function ReportSections({ report }: { report: ResearchReport }) {
             {finding.limitations?.map((text, j) => (
               <p key={j}>Limitation: {text}</p>
             ))}
-            <ul>
+            <ul className="source-links">
               {finding.evidence_ids.map((id) => (
                 <li key={id}>
                   <a

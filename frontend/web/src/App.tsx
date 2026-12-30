@@ -1,3 +1,5 @@
+import { Icon } from "./Icon";
+import { ResearchCoverage } from "./ResearchCoverage";
 import { ReportSections } from "./ReportSections";
 import { PriceHistory } from "./PriceHistory";
 import { SyntheticNotice } from "./SyntheticNotice";
@@ -53,7 +55,9 @@ export function App() {
         fallback={
           <Shell>
             <main id="main-content" tabIndex={-1}>
-              <p role="status">Loading view…</p>
+              <p className="loading" role="status">
+                Loading view…
+              </p>
             </main>
           </Shell>
         }
@@ -97,105 +101,126 @@ function ResearchForm() {
   return (
     <Shell>
       <main id="main-content" tabIndex={-1} className="landing">
-        <p className="eyebrow">Evidence-first research</p>
-        <h1>Start with the facts.</h1>
-        <p className="lede">
-          Build a source-grounded investment research snapshot. This is research and education, not
-          personalized investment advice.
-        </p>
-        <form className="research-form" onSubmit={submit} noValidate>
-          <label htmlFor="ticker">Ticker or ETF symbol</label>
-          <input
-            id="ticker"
-            value={form.ticker}
-            onChange={(e) => setForm({ ...form, ticker: e.target.value })}
-            aria-invalid={!!form.ticker && !valid}
-            aria-describedby={form.ticker && !valid ? "ticker-help ticker-error" : "ticker-help"}
-            autoCapitalize="characters"
-            placeholder="AAPL"
-            required
-          />
-          <small id="ticker-help">
-            Letters, numbers, periods, underscores, or hyphens; up to 15 characters.
-          </small>
-          {form.ticker && !valid && (
-            <p id="ticker-error" className="field-error" role="alert">
-              Enter a valid ticker symbol.
-            </p>
-          )}
-          <label htmlFor="focus">Research question (optional)</label>
-          <input
-            id="focus"
-            value={form.research_question ?? ""}
-            maxLength={1000}
-            onChange={(e) => setForm({ ...form, research_question: e.target.value })}
-            aria-describedby="focus-help"
-            placeholder="Compare revenue and recent news"
-          />
-          <small id="focus-help">
-            Choose sources with a short question about price, trends, financials or news. Blank or
-            unclear questions get full coverage. Use research chat for answers.
-          </small>
-          <div className="form-grid">
-            <label>
-              Investment horizon
-              <select
-                value={form.investment_horizon}
-                onChange={(e) => setForm({ ...form, investment_horizon: e.target.value })}
-              >
-                <option value="short">Short term</option>
-                <option value="medium">Medium term</option>
-                <option value="long">Long term</option>
-              </select>
+        <h1>New research</h1>
+        <p className="lede">Build an evidence-backed research report for a stock or ETF.</p>
+        <div className="setup-layout">
+          <form className="research-form" onSubmit={submit} noValidate>
+            <h2>
+              <Icon name="setup" />
+              Research setup
+            </h2>
+            <label htmlFor="ticker">Ticker or ETF symbol</label>
+            <div className="symbol-input">
+              <Icon name="search" />
+              <input
+                id="ticker"
+                value={form.ticker}
+                onChange={(e) => setForm({ ...form, ticker: e.target.value })}
+                aria-invalid={!!form.ticker && !valid}
+                aria-describedby={
+                  form.ticker && !valid ? "ticker-help ticker-error" : "ticker-help"
+                }
+                autoCapitalize="characters"
+                placeholder="e.g. AAPL, MSFT, SPY"
+                required
+              />
+            </div>
+            <small className="sr-only" id="ticker-help">
+              Letters, numbers, periods, underscores, or hyphens; up to 15 characters.
+            </small>
+            {form.ticker && !valid && (
+              <p id="ticker-error" className="field-error" role="alert">
+                Enter a valid ticker symbol. Use up to 15 letters, numbers, periods, underscores or
+                hyphens.
+              </p>
+            )}
+            <label htmlFor="focus">
+              Research question <span>(optional)</span>
             </label>
-            <label>
-              Risk lens
-              <select
-                value={form.risk_lens}
-                onChange={(e) => setForm({ ...form, risk_lens: e.target.value })}
-              >
-                <option value="balanced">Balanced</option>
-                <option value="conservative">Conservative</option>
-                <option value="growth">Growth</option>
-              </select>
-            </label>
-          </div>
-          <label htmlFor="thesis">Optional thesis</label>
-          <textarea
-            id="thesis"
-            value={form.thesis}
-            onChange={(e) => setForm({ ...form, thesis: e.target.value })}
-            maxLength={500}
-            placeholder="What are you looking to validate?"
-          />
-          <label className="forecast-opt-in">
             <input
-              type="checkbox"
-              checked={!!form.include_kronos}
-              onChange={(e) => setForm({ ...form, include_kronos: e.target.checked })}
-            />{" "}
-            Include optional Kronos research (requires local setup)
-          </label>
-          {form.include_kronos && (
-            <label>
-              Forecast sessions
-              <select
-                value={form.forecast_horizon ?? 5}
-                onChange={(e) => setForm({ ...form, forecast_horizon: Number(e.target.value) })}
-              >
-                {[1, 5, 10, 20].map((n) => (
-                  <option key={n} value={n}>
-                    {n} exchange sessions
-                  </option>
-                ))}
-              </select>
+              id="focus"
+              value={form.research_question ?? ""}
+              maxLength={1000}
+              onChange={(e) => setForm({ ...form, research_question: e.target.value })}
+              aria-describedby="focus-help"
+              placeholder="How is revenue trending?"
+            />
+            <small id="focus-help">
+              Leave blank for full coverage. A specific question can narrow the sources.
+            </small>
+            <div className="form-grid">
+              <label>
+                Investment horizon
+                <select
+                  value={form.investment_horizon}
+                  onChange={(e) => setForm({ ...form, investment_horizon: e.target.value })}
+                >
+                  <option value="short">Short term</option>
+                  <option value="medium">Medium term</option>
+                  <option value="long">Long term</option>
+                </select>
+              </label>
+              <label>
+                Risk lens
+                <select
+                  value={form.risk_lens}
+                  onChange={(e) => setForm({ ...form, risk_lens: e.target.value })}
+                >
+                  <option value="balanced">Balanced</option>
+                  <option value="conservative">Conservative</option>
+                  <option value="growth">Growth</option>
+                </select>
+              </label>
+            </div>
+            <label htmlFor="thesis">
+              Investment thesis <span>(optional)</span>
             </label>
-          )}
-          {mutation.error && <ErrorNotice error={mutation.error as ApiFailure} />}
-          <button type="submit" disabled={!valid || mutation.isPending}>
-            {mutation.isPending ? "Starting research…" : "Start research"}
-          </button>
-        </form>
+            <div className="thesis">
+              <textarea
+                id="thesis"
+                value={form.thesis}
+                onChange={(e) => setForm({ ...form, thesis: e.target.value })}
+                maxLength={500}
+                placeholder="What are you looking to validate?"
+              />
+              <small aria-hidden="true">{form.thesis?.length ?? 0} / 500</small>
+            </div>
+            <label className="forecast-opt-in">
+              <input
+                type="checkbox"
+                checked={!!form.include_kronos}
+                onChange={(e) => setForm({ ...form, include_kronos: e.target.checked })}
+              />{" "}
+              <span>
+                Include Kronos forecast <small>(requires local setup)</small>
+              </span>
+            </label>
+            {form.include_kronos && (
+              <label>
+                Forecast sessions
+                <select
+                  value={form.forecast_horizon ?? 5}
+                  onChange={(e) => setForm({ ...form, forecast_horizon: Number(e.target.value) })}
+                >
+                  {[1, 5, 10, 20].map((n) => (
+                    <option key={n} value={n}>
+                      {n} exchange sessions
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {mutation.error && <ErrorNotice error={mutation.error as ApiFailure} />}
+            <button
+              type="submit"
+              aria-busy={mutation.isPending}
+              disabled={!valid || mutation.isPending}
+            >
+              {mutation.isPending ? "Starting research…" : "Start research"} <Icon name="arrow" />
+            </button>
+          </form>
+          <ResearchCoverage />
+        </div>
       </main>
     </Shell>
   );
@@ -272,7 +297,7 @@ function ResearchDashboard() {
             <p className="eyebrow">Research run</p>
             <h1>{run.data.ticker}</h1>
             <p className="muted" role="status">
-              {streamState} · Run {run.data.status}
+              {active(run.data.status) ? streamState : "Run " + run.data.status}
             </p>
           </div>
           <Status status={run.data.status} />
@@ -284,6 +309,14 @@ function ResearchDashboard() {
           reason={run.data.routing_reason}
         />
         <SyntheticNotice snapshots={snapshots.data ?? []} />
+        {["completed", "failed"].includes(run.data.status) && (
+          <MetricCards
+            snapshots={snapshots.data ?? []}
+            ticker={run.data.ticker}
+            assetType={run.data.asset_type ?? "equity"}
+            lanes={run.data.collection_lanes}
+          />
+        )}
         <PriceHistory snapshots={snapshots.data ?? []} />
         <p>
           <Link to={`/runs/${runId}/forecast`}>Forecast research and model card →</Link>
@@ -312,7 +345,6 @@ function ResearchDashboard() {
           <Overview
             snapshots={snapshots.data ?? []}
             lanes={run.data.collection_lanes}
-            ticker={run.data.ticker}
             assetType={run.data.asset_type ?? "equity"}
             report={report.data}
           />
@@ -343,7 +375,7 @@ function Progress({
           const item = snapshots.find((snapshot) => snapshot.lane === lane);
           return (
             <li key={lane}>
-              <span>{lane}</span>
+              <span>{lane === "ohlcv" ? "OHLCV" : lane}</span>
               {item?.payload?.status === "not_applicable" ? (
                 <span>Not applicable</span>
               ) : (
@@ -360,71 +392,85 @@ function Progress({
   );
 }
 
-function Overview({
-  lanes,
+function MetricCards({
   snapshots,
   ticker,
   assetType,
-  report,
+  lanes,
 }: {
   snapshots: ResearchSnapshot[];
   ticker: string;
   assetType: "equity" | "etf";
   lanes?: string[];
+}) {
+  const quote = snapshots.find((item) => item.lane === "quote")?.payload;
+  const identity = snapshots.find((item) => item.lane === "instrument")?.payload;
+  const etfData = snapshots.find((item) => item.lane === "etf")?.payload ?? null;
+  const isEtf = assetType === "etf";
+  const financial = !lanes || lanes.includes("statements");
+  return (
+    <section className="dashboard-grid" aria-label="Research overview">
+      <InfoCard
+        title={isEtf ? "Fund identity" : "Company identity"}
+        value={stringValue(identity, "name") ?? ticker}
+        detail={stringValue(identity, "exchange") ?? "Identity source pending"}
+      />
+      <InfoCard
+        title="Quote"
+        value={stringValue(quote, "price") ?? "Unavailable"}
+        detail={[
+          freshness(quote),
+          stringValue(quote, "provider"),
+          stringValue(quote, "currency") && stringValue(quote, "currency") + " per share",
+          stringValue(quote, "as_of") && "As of " + stringValue(quote, "as_of"),
+          stringValue(quote, "adjustment_policy"),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      />
+      {isEtf ? (
+        <ETFPanel data={etfData} />
+      ) : (
+        financial && (
+          <>
+            <InfoCard
+              title="Financial trends"
+              value={summary(snapshots, "statements")}
+              detail="Reported figures retain filing periods and units."
+            />
+            <InfoCard
+              title="Latest filings"
+              value={summary(snapshots, "filings")}
+              detail="Source links are retained with the evidence."
+            />
+          </>
+        )
+      )}
+    </section>
+  );
+}
+function Overview({
+  lanes,
+  snapshots,
+  assetType,
+  report,
+}: {
+  snapshots: ResearchSnapshot[];
+  assetType: "equity" | "etf";
+  lanes?: string[];
   report?: ResearchReport;
 }) {
   const [evidence, setEvidence] = useState<ResearchSnapshot | null>(null);
-  const quote = snapshots.find((item) => item.lane === "quote")?.payload;
-  const identity = snapshots.find((item) => item.lane === "instrument")?.payload;
   const peerData = snapshots.find((item) => item.lane === "peers")?.payload ?? null;
   const earningsData = snapshots.find((item) => item.lane === "earnings")?.payload ?? null;
   const guidanceData = snapshots.find((item) => item.lane === "guidance")?.payload ?? null;
   const analystData = snapshots.find((item) => item.lane === "analysts")?.payload ?? null;
-  const etfData = snapshots.find((item) => item.lane === "etf")?.payload ?? null;
   const qualityData = snapshots.find((item) => item.lane === "quality")?.payload ?? null;
   const technicalData = snapshots.find((item) => item.lane === "technical")?.payload ?? null;
   const isEtf = assetType === "etf";
   const financial = !lanes || lanes.includes("statements");
   return (
     <>
-      <section className="dashboard-grid" aria-label="Research overview">
-        <InfoCard
-          title={isEtf ? "Fund identity" : "Company identity"}
-          value={stringValue(identity, "name") ?? ticker}
-          detail={stringValue(identity, "exchange") ?? "Identity source pending"}
-        />
-        <InfoCard
-          title="Quote"
-          value={stringValue(quote, "price") ?? "Unavailable"}
-          detail={[
-            freshness(quote),
-            stringValue(quote, "provider"),
-            stringValue(quote, "currency") && stringValue(quote, "currency") + " per share",
-            stringValue(quote, "as_of") && "As of " + stringValue(quote, "as_of"),
-            stringValue(quote, "adjustment_policy"),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        />
-        {isEtf ? (
-          <ETFPanel data={etfData} />
-        ) : (
-          financial && (
-            <>
-              <InfoCard
-                title="Financial trends"
-                value={summary(snapshots, "statements")}
-                detail="Reported figures retain filing periods and units."
-              />
-              <InfoCard
-                title="Latest filings"
-                value={summary(snapshots, "filings")}
-                detail="Source links are retained with the evidence."
-              />
-            </>
-          )
-        )}
-      </section>
       {report && <ReportPanel report={report} />}
       {!isEtf && financial && (
         <>
@@ -675,7 +721,10 @@ function Shell({ children }: { children: React.ReactNode }) {
     <div className="app-shell">
       <Navigation />
       {children}
-      <footer>Evidence-first research. Not investment advice.</footer>
+      <footer>
+        <Icon name="shield" />
+        For research and education only. Not personalized investment advice.
+      </footer>
     </div>
   );
 }

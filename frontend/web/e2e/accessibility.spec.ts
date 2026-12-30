@@ -214,41 +214,46 @@ test("keyboard citations stay open to focus, dismiss, and expose exact links", a
   await expect(page.getByLabel("Research question")).toBeFocused();
 });
 
-test("all routes reflow at 320px with reduced motion and pass browser axe including contrast", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 800 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const path of [
-    "/",
-    "/history",
-    "/history/a11y",
-    "/watchlists",
-    "/calendar",
-    "/compare",
-    "/portfolio",
-    "/settings",
-    "/runs/a11y",
-    "/runs/a11y/changes",
-    "/runs/a11y/forecast",
-  ]) {
-    await page.goto(path);
-    await expect(page.locator("main h1")).toBeVisible();
-    await expect(page.locator("main .loading")).toHaveCount(0);
-    await audit(page);
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      path,
-    ).toBe(true);
-    expect(await page.locator("main").evaluate((el) => getComputedStyle(el).animationName)).toBe(
-      "none",
-    );
-    await page.screenshot({
-      path: test.info().outputPath(path.replaceAll("/", "_") + "-320.png"),
-      fullPage: true,
-    });
-  }
-});
+for (const width of [320, 768, 1280])
+  test(`all routes reflow at ${width}px with reduced motion and pass browser axe including contrast`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const path of [
+      "/",
+      "/history",
+      "/history/a11y",
+      "/watchlists",
+      "/calendar",
+      "/compare",
+      "/portfolio",
+      "/settings",
+      "/runs/a11y",
+      "/runs/a11y/changes",
+      "/runs/a11y/forecast",
+    ]) {
+      await page.goto(path);
+      await expect(page.locator("main h1")).toBeVisible();
+      await expect(page.locator("main .loading")).toHaveCount(0);
+      if (path === "/runs/a11y") {
+        await page.getByText("Evidence filters and search method", { exact: true }).click();
+        await expect(page.getByLabel("Available by (UTC)")).toBeVisible();
+      }
+      await audit(page);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        path,
+      ).toBe(true);
+      expect(await page.locator("main").evaluate((el) => getComputedStyle(el).animationName)).toBe(
+        "none",
+      );
+      await page.screenshot({
+        path: test.info().outputPath(path.replaceAll("/", "_") + "-" + width + ".png"),
+        fullPage: true,
+      });
+    }
+  });
 
 test("chart description, keyboard value table and comparison table remain usable", async ({
   page,

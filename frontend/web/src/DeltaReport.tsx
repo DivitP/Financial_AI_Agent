@@ -51,7 +51,11 @@ export function DeltaReport() {
       <main id="main-content" tabIndex={-1}>
         <h1>Changes since last run</h1>
         <p>Saved-data comparison only. No providers or models are called.</p>
-        {report.isLoading && <p role="status">Comparing saved research…</p>}
+        {report.isLoading && (
+          <p className="loading" role="status">
+            Comparing saved research…
+          </p>
+        )}
         {report.error && <p role="alert">{report.error.message}</p>}
         {report.data && (
           <>
@@ -78,7 +82,9 @@ export function DeltaReport() {
               ))}
             </ul>
             {!report.data.changes.length && (
-              <p>No evidence-backed changes available. This does not mean nothing changed.</p>
+              <p className="empty-state">
+                No evidence-backed changes available. This does not mean nothing changed.
+              </p>
             )}
             {report.data.changes.map((change) => (
               <section className="card" key={change.lane}>

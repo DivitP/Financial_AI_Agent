@@ -117,7 +117,11 @@ export function PortfolioPage() {
         </form>
         {error && <p role="alert">{error}</p>}
         {analysis.error && <p role="alert">{analysis.error.message}</p>}
-        {analysis.isPending && <p role="status">Analyzing saved data…</p>}
+        {analysis.isPending && (
+          <p className="loading" role="status">
+            Analyzing saved data…
+          </p>
+        )}
         {analysis.data && (
           <>
             <h2>Assumptions and limitations</h2>

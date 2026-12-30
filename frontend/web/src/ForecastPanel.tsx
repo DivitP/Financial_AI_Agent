@@ -41,7 +41,7 @@ export function ForecastPage() {
   return (
     <div className="app-shell">
       <Navigation />
-      <main id="main-content" tabIndex={-1} className="app-shell forecast-page">
+      <main id="main-content" tabIndex={-1} className="forecast-page">
         <Link to={`/runs/${runId}`}>← Research overview</Link>
         <h1>Kronos forecast research</h1>
         <p>Sampled scenarios, not guaranteed price targets or investment advice.</p>
@@ -63,7 +63,11 @@ export function ForecastPage() {
         {(query.error || execute.error) && (
           <p role="alert">Forecast unavailable. Other research remains usable.</p>
         )}
-        {query.isLoading && <p role="status">Loading forecast…</p>}
+        {query.isLoading && (
+          <p className="loading" role="status">
+            Loading forecast…
+          </p>
+        )}
         {query.data && <ForecastPanel data={query.data} />}
       </main>
     </div>
@@ -398,21 +402,38 @@ function FanChart({
             strokeWidth="2"
           />
           {bands.length === 1 && (
-            <line
-              x1={x(history.length)}
-              x2={x(history.length)}
-              y1={y(Number(bands[0].close_percentiles["5"]))}
-              y2={y(Number(bands[0].close_percentiles["95"]))}
-              stroke="var(--chart-line)"
-              strokeWidth="12"
-            />
+            <g>
+              <line
+                x1={x(history.length)}
+                x2={x(history.length)}
+                y1={y(Number(bands[0].close_percentiles["5"]))}
+                y2={y(Number(bands[0].close_percentiles["95"]))}
+                stroke="var(--chart-line)"
+                strokeWidth="6"
+              />
+              <line
+                x1={x(history.length)}
+                x2={x(history.length)}
+                y1={y(Number(bands[0].close_percentiles["25"]))}
+                y2={y(Number(bands[0].close_percentiles["75"]))}
+                stroke="var(--chart-band-inner)"
+                strokeWidth="16"
+              />
+              <circle
+                cx={x(history.length)}
+                cy={y(Number(bands[0].close_percentiles["50"]))}
+                r="5"
+                fill="var(--chart-median)"
+                stroke="var(--surface-page)"
+              />
+            </g>
           )}
           <polyline
             points={bands
               .map((b, i) => `${x(history.length + i)},${y(Number(b.close_percentiles["50"]))}`)
               .join(" ")}
             fill="none"
-            stroke="var(--chart-line)"
+            stroke="var(--chart-median)"
             strokeDasharray="5 4"
             strokeWidth="2"
           />
@@ -433,8 +454,10 @@ function FanChart({
         </svg>
       </div>
       <p className="muted">
-        Vertical divider: forecast begins · light band: 5–95% · dark band: 25–75% · dashed: sampled
-        median.
+        The vertical divider marks the forecast start.{" "}
+        {bands.length === 1
+          ? "The thin range spans 5–95%, the wide bar spans 25–75% and the dot marks the sampled median."
+          : "The outer band spans 5–95%, the inner band spans 25–75% and the dashed line marks the sampled median."}
       </p>
       <details>
         <summary>Accessible chart values</summary>

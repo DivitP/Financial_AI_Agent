@@ -83,9 +83,13 @@ export function HistoryPage() {
           </select>
         </label>
       </div>
-      {history.isLoading && <p role="status">Loading saved runs…</p>}
+      {history.isLoading && (
+        <p className="loading" role="status">
+          Loading saved runs…
+        </p>
+      )}
       {history.error && <p role="alert">{history.error.message}</p>}
-      {history.data?.length === 0 && <p>No matching saved runs.</p>}
+      {history.data?.length === 0 && <p className="empty-state">No matching saved runs.</p>}
       {history.data?.map((run) => (
         <article className="card" key={run.id}>
           <h2>
@@ -136,7 +140,11 @@ export function SavedRunPage() {
   const data = saved.data;
   return (
     <Frame>
-      {saved.isLoading && <p role="status">Loading saved version…</p>}
+      {saved.isLoading && (
+        <p className="loading" role="status">
+          Loading saved version…
+        </p>
+      )}
       {saved.error && <p role="alert">{saved.error.message}</p>}
       {data && (
         <>

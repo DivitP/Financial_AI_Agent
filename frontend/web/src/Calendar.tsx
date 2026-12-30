@@ -94,12 +94,18 @@ export function CalendarPage() {
         </form>
         {lists.error && <p role="alert">{lists.error.message}</p>}
         {result.error && <p role="alert">{result.error.message}</p>}
-        {result.isLoading && <p role="status">Loading saved calendar…</p>}
+        {result.isLoading && (
+          <p className="loading" role="status">
+            Loading saved calendar…
+          </p>
+        )}
         {result.data && (
           <>
             <p>{result.data.notice}</p>
             {!result.data.events.length && (
-              <p>No cited events in this range. Saved coverage may be incomplete.</p>
+              <p className="empty-state">
+                No cited events in this range. Saved coverage may be incomplete.
+              </p>
             )}
             {result.data.events.map((event) => (
               <article className="card" key={event.id}>

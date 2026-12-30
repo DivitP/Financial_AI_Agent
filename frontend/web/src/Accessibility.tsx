@@ -1,32 +1,90 @@
-import { ReactNode, useEffect, useRef } from "react";
+import { ReactNode, useState, useEffect, useRef } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 
+import { Icon } from "./Icon";
+
+const links = [
+  ["/", "New research", "new"],
+  ["/history", "Saved research", "history"],
+  ["/watchlists", "Watchlists", "watch"],
+  ["/calendar", "Calendar", "calendar"],
+  ["/compare", "Compare", "compare"],
+  ["/portfolio", "Portfolio context", "portfolio"],
+  ["/settings", "Settings", "settings"],
+] as const;
+
 export function Navigation() {
+  const { pathname } = useLocation();
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const page =
+    links.find(([to]) => pathname === to || pathname.startsWith(to + "/"))?.[1] ??
+    (pathname.endsWith("/forecast")
+      ? "Forecast"
+      : pathname.endsWith("/changes")
+        ? "Changes"
+        : "Research run");
   return (
     <>
       <a className="skip-link" href="#main-content">
         Skip to main content
       </a>
-      <nav aria-label="Primary navigation">
-        <NavLink to="/" end className="brand">
-          Financial AI <span>Research</span>
-        </NavLink>
-        <div className="nav-links">
-          {[
-            ["/history", "Saved research"],
-            ["/watchlists", "Watchlists"],
-            ["/calendar", "Calendar"],
-            ["/compare", "Compare"],
-            ["/portfolio", "Portfolio context"],
-            ["/settings", "Settings"],
-          ].map(([to, label]) => (
-            <NavLink key={to} to={to}>
+      <nav
+        aria-label="Primary navigation"
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && open) {
+            setOpen(false);
+            toggle.current?.focus();
+          }
+        }}
+      >
+        <div className="brand-row">
+          <NavLink to="/" end className="brand" onClick={() => setOpen(false)}>
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+              <path d="M2 27V16l6-4v15zm10 0V10l6-4v21zm10 0V6l6-4v25z" />
+            </svg>
+            Financial AI
+          </NavLink>
+          <button
+            ref={toggle}
+            type="button"
+            className="menu-toggle secondary"
+            aria-label="Navigation menu"
+            aria-expanded={open}
+            aria-controls="workspace-links"
+            onClick={() => setOpen(!open)}
+          >
+            <Icon name={open ? "close" : "menu"} />
+          </button>
+        </div>
+        <div id="workspace-links" className={open ? "nav-links open" : "nav-links"}>
+          <span className="eyebrow">Workspace</span>
+          {links.map(([to, label, icon]) => (
+            <NavLink key={to} to={to} onClick={() => setOpen(false)}>
+              <Icon name={icon} />
               {label}
             </NavLink>
           ))}
-          <a href="/docs">API docs</a>
+          <a href="/docs">
+            <Icon name="docs" />
+            API docs <span aria-hidden="true">↗</span>
+          </a>
         </div>
       </nav>
+      <header className="workspace-bar">
+        <span>
+          <Icon name="panel" /> Workspace <span aria-hidden="true">/</span> <strong>{page}</strong>
+        </span>
+        <span>
+          <Icon name="calendar" />
+          {new Date().toLocaleDateString("en-US", {
+            weekday: "short",
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          })}
+        </span>
+      </header>
     </>
   );
 }

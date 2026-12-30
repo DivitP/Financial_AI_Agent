@@ -60,6 +60,8 @@ it("shows uncertain bands, provenance, scenarios, metrics and accessible values"
   const { container } = render(<ForecastPanel data={fixture} />);
   expect(screen.getByRole("img")).toHaveAccessibleName(/not a guaranteed price target/);
   expect(screen.getByText("pinned-model-v1")).toBeInTheDocument();
+  expect(screen.getByText(/dot marks the sampled median/)).toBeInTheDocument();
+  expect(container.querySelector(".fan-chart circle")).toBeInTheDocument();
   expect(screen.getByRole("cell", { name: "90%" })).toBeInTheDocument();
   expect(screen.getByRole("cell", { name: "12%" })).toBeInTheDocument();
   expect(screen.getByText(/Experimental research/)).toBeInTheDocument();

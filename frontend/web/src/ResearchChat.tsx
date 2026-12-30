@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { safeExternalUrl } from "./security";
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
 
@@ -134,7 +135,10 @@ export function ResearchChat({ runId }: { runId: string }) {
   }
   return (
     <section className="card" aria-label="Research chat">
-      <h2>Ask about this research</h2>
+      <h2>
+        <Icon name="chat" />
+        Ask about this research
+      </h2>
       <div className="actions">
         {["What are the revenue risks?", "What changed in management guidance?"].map((text) => (
           <button
