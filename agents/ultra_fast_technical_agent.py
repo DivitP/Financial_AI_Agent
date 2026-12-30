@@ -204,9 +204,9 @@ class UltraFastTechnicalAnalysisAgent:
             if pd.isna(rsi_current):
                 signals['RSI'] = 'NEUTRAL - No data'
             elif rsi_current > 70:
-                signals['RSI'] = 'SELL - Overbought'
+                signals['RSI'] = 'Overbought'
             elif rsi_current < 30:
-                signals['RSI'] = 'BUY - Oversold'
+                signals['RSI'] = 'Oversold'
             else:
                 signals['RSI'] = 'NEUTRAL'
         except:
@@ -219,9 +219,9 @@ class UltraFastTechnicalAnalysisAgent:
             if pd.isna(macd_current) or pd.isna(signal_current):
                 signals['MACD'] = 'NEUTRAL - No data'
             elif macd_current > signal_current:
-                signals['MACD'] = 'BUY - Bullish'
+                signals['MACD'] = 'Bullish'
             else:
-                signals['MACD'] = 'SELL - Bearish'
+                signals['MACD'] = 'Bearish'
         except:
             signals['MACD'] = 'ERROR'
         
@@ -234,9 +234,9 @@ class UltraFastTechnicalAnalysisAgent:
             if pd.isna(sma_20) or pd.isna(sma_50):
                 signals['MA_Trend'] = 'NEUTRAL - No data'
             elif price_current > sma_20 > sma_50:
-                signals['MA_Trend'] = 'BUY - Uptrend'
+                signals['MA_Trend'] = 'Uptrend'
             elif price_current < sma_20 < sma_50:
-                signals['MA_Trend'] = 'SELL - Downtrend'
+                signals['MA_Trend'] = 'Downtrend'
             else:
                 signals['MA_Trend'] = 'NEUTRAL'
         except:
@@ -248,9 +248,9 @@ class UltraFastTechnicalAnalysisAgent:
             if pd.isna(bb_position):
                 signals['Bollinger'] = 'NEUTRAL - No data'
             elif bb_position > 0.8:
-                signals['Bollinger'] = 'SELL - Near upper band'
+                signals['Bollinger'] = 'Near upper band'
             elif bb_position < 0.2:
-                signals['Bollinger'] = 'BUY - Near lower band'
+                signals['Bollinger'] = 'Near lower band'
             else:
                 signals['Bollinger'] = 'NEUTRAL - Middle range'
         except:
@@ -280,15 +280,12 @@ class UltraFastTechnicalAnalysisAgent:
             # Determine trend
             trend = "Bullish" if forecast_prices[-1] > prices.iloc[-1] else "Bearish"
             
-            # Calculate confidence
-            confidence = max(0.1, min(0.95, 1.0 / (1.0 + np.std(forecast_prices))))
 
             return {
                 'forecast_prices': forecast_prices.tolist(),
                 'confidence_lower': confidence_intervals.iloc[:, 0].values.tolist(),
                 'confidence_upper': confidence_intervals.iloc[:, 1].values.tolist(),
                 'trend': trend,
-                'confidence': confidence,
                 'days': days,
                 'model_aic': float(model_fit.aic)
             }
@@ -335,7 +332,7 @@ class UltraFastTechnicalAnalysisAgent:
         try:
             prices = self.data['Close'].dropna().values
             if len(prices) < 3:
-                return {'trend': 'Unknown', 'confidence': 0.0, 'forecast_prices': [], 'days': days}
+                return {'trend': 'Unknown', 'forecast_prices': [], 'days': days}
             
             X = np.arange(len(prices)).reshape(-1, 1)
             y = prices
@@ -350,32 +347,24 @@ class UltraFastTechnicalAnalysisAgent:
             if denominator == 0:
                 slope = 0
                 intercept = y_mean
-                r_squared = 0
             else:
                 slope = numerator / denominator
                 intercept = y_mean - slope * X_mean
                 
-                y_pred = slope * X.flatten() + intercept
-                ss_res = np.sum((y - y_pred) ** 2)
-                ss_tot = np.sum((y - y_mean) ** 2)
-                r_squared = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0
-            
             # Generate forecast
             future_X = np.arange(len(prices), len(prices) + days)
             future_prices = slope * future_X + intercept
             
             trend = "Bullish" if slope > 0 else "Bearish"
-            confidence = max(0, min(1, r_squared))
             
             return {
                 'forecast_prices': future_prices.tolist(),
                 'trend': trend,
-                'confidence': confidence,
                 'days': days
             }
         except Exception as e:
             print(f"Simple forecast error: {e}")
-            return {'trend': 'Unknown', 'confidence': 0.0, 'forecast_prices': [], 'days': days}
+            return {'trend': 'Unknown', 'forecast_prices': [], 'days': days}
 
     def generate_fast_technical_chart(self, figsize: Tuple[int, int] = (12, 8)) -> bytes:
         """Generate comprehensive technical indicators chart"""
@@ -639,7 +628,7 @@ class UltraFastTechnicalAnalysisAgent:
             arima_forecast = self.enhanced_arima_forecast(days=10)
         except Exception as e:
             print(f"ARIMA forecast failed: {e}")
-            arima_forecast = {'trend': 'Unknown', 'confidence': 0.0}
+            arima_forecast = {'trend': 'Unknown'}
             
         try:
             garch_forecast = self.enhanced_garch_forecast(days=10)
@@ -735,31 +724,6 @@ def _run_experimental_analysis(ticker: str) -> Dict:
         except Exception as e:
             print(f"Bollinger chart error: {e}")
         
-        print("Generating ARIMA forecast chart...")
-        try:
-            arima_data = summary['arima_forecast']
-            arima_png = agent.generate_arima_forecast_chart(arima_data)
-            if arima_png:
-                arima_image = base64.b64encode(arima_png).decode("utf-8")
-                print("ARIMA forecast chart generated")
-        except Exception as e:
-            print(f"ARIMA chart error: {e}")
-        
-        print("Generating GARCH volatility chart...")
-        try:
-            garch_data = summary['garch_forecast']
-            garch_png = agent.generate_garch_chart(garch_data)
-            if garch_png:
-                garch_image = base64.b64encode(garch_png).decode("utf-8")
-                print("GARCH volatility chart generated")
-        except Exception as e:
-            print(f"GARCH chart error: {e}")
-        
-        print("Creating comprehensive text report...")
-        # Create enhanced text report
-        arima_forecast = summary['arima_forecast']
-        garch_forecast = summary['garch_forecast']
-        
         lines = [
             f"ENHANCED TECHNICAL ANALYSIS - {summary['symbol']}",
             f"Current Price: ${summary['current_price']:.2f}",
@@ -768,41 +732,14 @@ def _run_experimental_analysis(ticker: str) -> Dict:
             f"RSI: {summary['rsi']:.1f}",
             f"Bollinger Position: {summary['bb_position']:.2f} (0=Lower, 1=Upper)",
             "",
-            "Trading Signals:",
+            "Historical conditions:",
         ]
         
         for k, v in summary["signals"].items():
             lines.append(f"- {k}: {v}")
         
-        lines.extend([
-            "",
-            "ARIMA Time Series Forecast:",
-            f"- Trend: {arima_forecast.get('trend', 'Unknown')}",
-            f"- Confidence: {arima_forecast.get('confidence', 0.0):.1%}",
-            f"- Model AIC: {arima_forecast.get('model_aic', 'N/A')}",
-        ])
-        
-        if arima_forecast.get('forecast_prices'):
-            forecast_prices = arima_forecast['forecast_prices']
-            lines.append(f"- Price Target (10d): ${forecast_prices[-1]:.2f}")
-        
-        lines.extend([
-            "",
-            "GARCH Volatility Forecast:",
-            f"- Current Volatility: {garch_forecast.get('current_volatility', 0.0):.2f}%",
-            f"- Average Volatility: {garch_forecast.get('avg_volatility', 0.0):.2f}%",
-        ])
-        
-        if garch_forecast.get('forecast_volatility'):
-            vol_forecast = garch_forecast['forecast_volatility']
-            lines.append(f"- Expected Volatility (10d): {vol_forecast[-1]:.2f}%")
-        
-        lines.extend([
-            "",
-            f"Analysis Date: {summary['analysis_date']}",
-            "Models: ARIMA(1,1,1), GARCH(1,1), Bollinger Bands (20-period, 2σ)"
-        ])
-        
+        lines.append("Forecast withheld pending out-of-sample validation.")
+        lines.append(f"Analysis Date: {summary['analysis_date']}")
         tech_text = "\n".join(lines)
         print("Enhanced analysis completed successfully!")
         

@@ -12,8 +12,6 @@ from settings import get_settings
 
 from agents.search_agent import agent_executor as search_agent_executor
 from agents.fundamental_agent import agent_executor as fundamental_agent_executor
-from agents.technical_analysis_agent import TechnicalAnalysisAgent
-import base64
 
 from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
@@ -53,62 +51,18 @@ def run_fundamental_agent(ticker: str) -> AgentResult:
         "input": f"Provide a comprehensive financial analysis of {ticker}. Include quotes, key metrics, profile, analyst estimates, news, ratios, and yfinance info."
     })
     text: str = response.get("output", "")
-    # Fundamental tools' sources are FMP and yfinance
-    sources = [
-        "https://financialmodelingprep.com/",
-        "https://finance.yahoo.com/",
-    ]
-    return AgentResult(name="fundamental", ticker=ticker, content=text, sources=sources)
+    # This compatibility executor does not expose verifiable record locators.
+    return AgentResult(name="fundamental", ticker=ticker, content=text, sources=[])
 
 
 def run_technical_agent(ticker: str) -> AgentResult:
-    agent = TechnicalAnalysisAgent(ticker, period="1y")
-    agent.calculate_all_indicators()
-    summary = agent.get_analysis_summary()
+    from financial_ai.analysis.legacy_technical import build_technical_report
 
-    # Render a concise textual report from summary
-    lines = [
-        f"TECHNICAL ANALYSIS REPORT - {summary['symbol']}",
-        f"Current Price: ${summary['current_price']:.2f}",
-        f"Daily Change: ${summary['daily_change']:+.2f} ({summary['daily_change_pct']:+.2f}%)",
-        f"Volatility (ATR): {summary['volatility_atr']:.2f}",
-        f"Volume Ratio: {summary['volume_ratio']:.2f}x avg",
-        f"RSI: {summary['rsi']:.1f}",
-        "",
-        "Signals:",
-    ]
-    for k, v in summary["signals"].items():
-        lines.append(f"- {k}: {v}")
-    lines.extend([
-        "",
-        "Forecast:",
-        f"- Trend: {summary['forecast_trend']}",
-        f"- Confidence: {summary['forecast_confidence']:.1%}",
-        f"Analysis Date: {summary['analysis_date']}",
-    ])
-    # Generate charts as base64 PNGs
-    try:
-        tech_png = agent.generate_technical_analysis_png()
-        tech_png_b64 = base64.b64encode(tech_png).decode("utf-8")
-    except Exception:
-        tech_png_b64 = ""
-
-    try:
-        forecast = agent.simple_forecast(days=30)
-        forecast_png = agent.generate_forecast_png(forecast)
-        forecast_png_b64 = base64.b64encode(forecast_png).decode("utf-8")
-    except Exception:
-        forecast_png_b64 = ""
-
-    text = "\n".join(lines)
-    # Append markers for frontend to parse images
-    if tech_png_b64:
-        text += f"\n\n<<IMAGE:TECH_ANALYSIS>>{tech_png_b64}<<END_IMAGE>>"
-    if forecast_png_b64:
-        text += f"\n\n<<IMAGE:FORECAST>>{forecast_png_b64}<<END_IMAGE>>"
-
-    sources = ["https://finance.yahoo.com/"]
-    return AgentResult(name="technical", ticker=ticker, content=text, sources=sources)
+    result = build_technical_report(ticker)
+    text = result["text"]
+    if result.get("tech_image"):
+        text += f"\n\n<<IMAGE:TECH_ANALYSIS>>{result['tech_image']}<<END_IMAGE>>"
+    return AgentResult(name="technical", ticker=ticker, content=text, sources=result.get("sources", []))
 
 
 def get_embeddings():
@@ -387,17 +341,12 @@ def run_technical_analysis_only(ticker: str, persist_dir: str = "./chroma_db") -
 
 
 def run_all_agents_and_store(ticker: str, persist_dir: str = "./chroma_db") -> Dict[str, Any]:
-    results = [
-        run_search_agent(ticker),
-        run_fundamental_agent(ticker),
-        run_technical_agent(ticker),
-    ]
-    vs = get_vectorstore(persist_dir)
-    upsert_results_to_vectorstore(vs, results)
-    return {
-        "report_md": build_report(results),
-        "vectorstore": vs,
-    }
+    # Use the same grounded assessment and historical analysis as Flask.
+    result = run_research_and_fundamental_agents(ticker, persist_dir)
+    technical = run_technical_agent(ticker)
+    plain = technical.content.partition("<<IMAGE:")[0].rstrip()
+    result["report_md"] += "\n\n## Historical technical analysis\n" + plain
+    return result
 
 
 def answer_question_with_rag(vs: SimpleSQLiteVectorStore, ticker: str, question: str, k: int = 6, *, report_id=None) -> Dict[str, Any]:

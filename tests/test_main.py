@@ -21,7 +21,7 @@ def test_search_agent_extracts_exact_urls(import_main, monkeypatch) -> None:
     assert result.sources == ["https://example.com/one", "https://example.com/two"]
 
 
-def test_fundamental_agent_declares_legacy_provider_sources(import_main, monkeypatch) -> None:
+def test_unverified_executor_cannot_cite_provider_homepages(import_main, monkeypatch) -> None:
     main = import_main
 
     class FakeExecutor:
@@ -34,7 +34,7 @@ def test_fundamental_agent_declares_legacy_provider_sources(import_main, monkeyp
 
     assert result.name == "fundamental"
     assert result.content == "Fundamental summary"
-    assert result.sources == ["https://financialmodelingprep.com/", "https://finance.yahoo.com/"]
+    assert result.sources == []
 
 
 def test_research_and_fundamental_run_persists_offline_results(
@@ -61,50 +61,23 @@ def test_research_and_fundamental_run_persists_offline_results(
     assert len(stored) == 2
 
 
-def test_technical_analysis_flow_uses_agent_summary_and_images(import_main, monkeypatch) -> None:
-    main = import_main
-
-    class FakeTechnicalAgent:
-        def __init__(self, ticker, period):
-            self.ticker = ticker
-            self.period = period
-
-        def calculate_all_indicators(self):
-            return None
-
-        def get_analysis_summary(self):
-            return {
-                "symbol": "AAPL",
-                "current_price": 100.0,
-                "daily_change": 2.0,
-                "daily_change_pct": 2.04,
-                "volatility_atr": 1.5,
-                "volume_ratio": 1.2,
-                "rsi": 55.0,
-                "signals": {"RSI": "NEUTRAL"},
-                "forecast_trend": "Bullish",
-                "forecast_confidence": 0.6,
-                "analysis_date": "2026-08-13",
-            }
-
-        def generate_technical_analysis_png(self):
-            return b"technical-image"
-
-        def simple_forecast(self, days):
-            assert days == 30
-            return {"forecast_prices": [101.0]}
-
-        def generate_forecast_png(self, forecast):
-            assert forecast["forecast_prices"] == [101.0]
-            return b"forecast-image"
-
-    monkeypatch.setattr(main, "TechnicalAnalysisAgent", FakeTechnicalAgent)
-
-    result = main.run_technical_agent("aapl")
-
-    assert "TECHNICAL ANALYSIS REPORT - AAPL" in result.content
-    assert "<<IMAGE:TECH_ANALYSIS>>" in result.content
-    assert "<<IMAGE:FORECAST>>" in result.content
+def test_legacy_cli_uses_historical_data_and_omits_forecasts(import_main, monkeypatch):
+    monkeypatch.setattr(
+        "financial_ai.analysis.legacy_technical.build_technical_report",
+        lambda ticker: dict(
+            text="Historical RSI 55", tech_image="image", sources=["https://example.test/prices"]
+        ),
+    )
+    technical = import_main.run_technical_agent("AAPL")
+    assert technical.sources == ["https://example.test/prices"]
+    assert "<<IMAGE:TECH_ANALYSIS>>" in technical.content
+    assert "<<IMAGE:FORECAST>>" not in technical.content
+    monkeypatch.setattr(
+        import_main, "run_research_and_fundamental_agents", lambda *_: {"report_md": "Facts"}
+    )
+    report = import_main.run_all_agents_and_store("AAPL")["report_md"]
+    assert "Historical RSI 55" in report and "Facts" in report
+    assert "Confidence" not in report and "<<IMAGE:" not in report
 
 
 def test_unscoped_legacy_rag_is_refused(import_main):
@@ -113,3 +86,30 @@ def test_unscoped_legacy_rag_is_refused(import_main):
 
     with pytest.raises(ReportScopeError, match="report_id"):
         import_main.answer_question_with_rag(object(), "GOOG", "What news?")
+
+
+def test_legacy_indicators_are_descriptive_on_extreme_inputs():
+    import pandas as pd
+    from agents.technical_analysis_agent import TechnicalAnalysisAgent
+    from agents.ultra_fast_technical_agent import UltraFastTechnicalAnalysisAgent
+
+    for cls in (TechnicalAnalysisAgent, UltraFastTechnicalAnalysisAgent):
+        agent = cls.__new__(cls)
+        agent.data = pd.DataFrame({"Close": [80.0, 90.0, 100.0]})
+        agent.indicators = {
+            key: pd.Series([v])
+            for key, v in {
+                "RSI": 85,
+                "MACD": 5,
+                "Signal": 3,
+                "SMA_20": 90,
+                "SMA_50": 70,
+                "BB_Upper": 95,
+                "BB_Lower": 65,
+                "BB_Position": 0.95,
+            }.items()
+        }
+        labels = agent.generate_signals()
+        assert labels["RSI"] == "Overbought"
+        assert all("BUY" not in v and "SELL" not in v for v in labels.values())
+        assert "confidence" not in agent.simple_forecast()

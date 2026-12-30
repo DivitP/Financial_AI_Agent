@@ -171,16 +171,16 @@ class TechnicalAnalysisAgent:
         self.calculate_volume_indicators()
             
     def generate_signals(self) -> Dict[str, str]:
-        """Generate trading signals based on technical indicators"""
+        """Describe historical conditions based on technical indicators"""
         signals = {}
         latest_data = self.data.iloc[-1]
         
         # RSI signals
         rsi_current = self.indicators['RSI'].iloc[-1]
         if rsi_current > 70:
-            signals['RSI'] = 'SELL - Overbought'
+            signals['RSI'] = 'Overbought'
         elif rsi_current < 30:
-            signals['RSI'] = 'BUY - Oversold'
+            signals['RSI'] = 'Oversold'
         else:
             signals['RSI'] = 'NEUTRAL'
         
@@ -188,9 +188,9 @@ class TechnicalAnalysisAgent:
         macd_current = self.indicators['MACD'].iloc[-1]
         signal_current = self.indicators['Signal'].iloc[-1]
         if macd_current > signal_current:
-            signals['MACD'] = 'BUY - Bullish crossover'
+            signals['MACD'] = 'Bullish crossover'
         else:
-            signals['MACD'] = 'SELL - Bearish crossover'
+            signals['MACD'] = 'Bearish crossover'
         
         # Moving Average signals
         price_current = latest_data['Close']
@@ -198,9 +198,9 @@ class TechnicalAnalysisAgent:
         sma_50 = self.indicators['SMA_50'].iloc[-1]
         
         if price_current > sma_20 > sma_50:
-            signals['MA_Trend'] = 'BUY - Uptrend'
+            signals['MA_Trend'] = 'Uptrend'
         elif price_current < sma_20 < sma_50:
-            signals['MA_Trend'] = 'SELL - Downtrend'
+            signals['MA_Trend'] = 'Downtrend'
         else:
             signals['MA_Trend'] = 'NEUTRAL'
         
@@ -209,9 +209,9 @@ class TechnicalAnalysisAgent:
         bb_lower = self.indicators['BB_Lower'].iloc[-1]
         
         if price_current > bb_upper:
-            signals['Bollinger'] = 'SELL - Above upper band'
+            signals['Bollinger'] = 'Above upper band'
         elif price_current < bb_lower:
-            signals['Bollinger'] = 'BUY - Below lower band'
+            signals['Bollinger'] = 'Below lower band'
         else:
             signals['Bollinger'] = 'NEUTRAL'
         
@@ -236,7 +236,7 @@ class TechnicalAnalysisAgent:
         return {
             'forecast_prices': future_prices,
             'trend': trend,
-            'confidence': model.score(X, y),
+            'training_r_squared': model.score(X, y),
             'slope': model.coef_[0],
             'days': days
         }
@@ -365,7 +365,7 @@ class TechnicalAnalysisAgent:
         # Add vertical line at forecast start
         ax.axvline(x=last_date, color='gray', linestyle=':', alpha=0.7, label='Forecast Start')
         
-        ax.set_title(f'{self.symbol} - Price Forecast (R² = {forecast_data["confidence"]:.3f})')
+        ax.set_title(f'{self.symbol} - Experimental linear extrapolation (unvalidated)')
         ax.set_ylabel('Price ($)')
         ax.legend()
         ax.grid(True, alpha=0.3)
@@ -387,7 +387,7 @@ class TechnicalAnalysisAgent:
                 label=f'Forecast ({forecast_data["trend"]})', 
                 color='red', linewidth=2, linestyle='--')
         ax.axvline(x=last_date, color='gray', linestyle=':', alpha=0.7, label='Forecast Start')
-        ax.set_title(f'{self.symbol} - Price Forecast (R² = {forecast_data["confidence"]:.3f})')
+        ax.set_title(f'{self.symbol} - Experimental linear extrapolation (unvalidated)')
         ax.set_ylabel('Price ($)')
         ax.legend(); ax.grid(True, alpha=0.3)
         ax.xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m-%d'))
@@ -402,7 +402,6 @@ class TechnicalAnalysisAgent:
     def get_analysis_summary(self) -> Dict:
         """Get a comprehensive analysis summary"""
         signals = self.generate_signals()
-        forecast = self.simple_forecast()
         
         current_price = self.data['Close'].iloc[-1]
         price_change = self.data['Close'].iloc[-1] - self.data['Close'].iloc[-2]
@@ -421,8 +420,6 @@ class TechnicalAnalysisAgent:
             'volatility_atr': volatility,
             'volume_ratio': current_volume / avg_volume,
             'signals': signals,
-            'forecast_trend': forecast['trend'],
-            'forecast_confidence': forecast['confidence'],
             'rsi': self.indicators['RSI'].iloc[-1],
             'analysis_date': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         }
@@ -443,17 +440,12 @@ class TechnicalAnalysisAgent:
         print(f"Volume Ratio: {summary['volume_ratio']:.2f}x avg")
         print(f"RSI: {summary['rsi']:.1f}")
         
-        print(f"\n📊 TRADING SIGNALS:")
+        print(f"\n📊 HISTORICAL CONDITIONS:")
         print(f"{'-'*40}")
         for indicator, signal in summary['signals'].items():
-            emoji = "🟢" if "BUY" in signal else "🔴" if "SELL" in signal else "🟡"
-            print(f"{emoji} {indicator}: {signal}")
-        
-        print(f"\n🔮 FORECAST:")
-        print(f"{'-'*40}")
-        trend_emoji = "📈" if summary['forecast_trend'] == "Bullish" else "📉"
-        print(f"{trend_emoji} Trend: {summary['forecast_trend']}")
-        print(f"🎯 Confidence: {summary['forecast_confidence']:.1%}")
+            print(f"{indicator}: {signal}")
+        print("Forecast withheld pending out-of-sample validation.")
+
 
 def main():
     """Main function for technical analysis agent"""
@@ -467,12 +459,10 @@ def main():
         agent = TechnicalAnalysisAgent(symbol, period)
         agent.calculate_all_indicators()
         agent.print_analysis_report()
-        forecast = agent.simple_forecast(days=30)
         
         # Create visualizations
         print(f"\n Generating charts for {symbol}...")
         agent.plot_technical_analysis()
-        agent.plot_forecast(forecast)
         
         print(f"\nAnalysis complete for {symbol}!")
         
