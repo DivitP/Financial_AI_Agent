@@ -443,20 +443,9 @@ def create_app(database_path: Path | str | None = None) -> FastAPI:
         tags=["research"],
     )
     def cancel_research_run(run_id: UUID, request: Request) -> ResearchRunResponse:
-        row = _run_or_error(repository, run_id)
-        if row["status"] not in {"pending", "running"}:
+        _run_or_error(repository, run_id)
+        if not runner.cancel_run(run_id):
             raise ApiError("run_not_cancellable", "Research run cannot be cancelled.", 409)
-        with database.transaction() as connection:
-            repository.update_run_status(run_id, "cancelled", connection)
-            job = connection.execute(
-                "SELECT id FROM jobs WHERE run_id=? ORDER BY created_at DESC LIMIT 1",
-                (str(run_id),),
-            ).fetchone()
-            if job:
-                connection.execute(
-                    "UPDATE jobs SET status='cancelled', updated_at=? WHERE id=?",
-                    (datetime.now(UTC).isoformat(), job["id"]),
-                )
         return _run_response(_run_or_error(repository, run_id), request.state.correlation_id)
 
     @app.post(
@@ -465,14 +454,18 @@ def create_app(database_path: Path | str | None = None) -> FastAPI:
         tags=["research"],
     )
     def retry_research_run(run_id: UUID, request: Request) -> ResearchRunResponse:
-        row = _run_or_error(repository, run_id)
-        if row["status"] not in {"failed", "cancelled"}:
+        _run_or_error(repository, run_id)
+        with database.transaction() as connection:
+            changed = connection.execute(
+                "UPDATE research_runs SET status='pending' WHERE id=? AND status IN ('failed','cancelled')",
+                (str(run_id),),
+            ).rowcount
+            if changed:
+                runner.create(run_id, {"retry": True}, connection)
+        if not changed:
             raise ApiError(
                 "run_not_retryable", "Only failed or cancelled runs can be retried.", 409
             )
-        with database.transaction() as connection:
-            repository.update_run_status(run_id, "pending", connection)
-            runner.create(run_id, {"retry": True}, connection)
         return _run_response(_run_or_error(repository, run_id), request.state.correlation_id)
 
     @app.post("/api/v1/research-jobs/{job_id}/run", response_model=JobResponse, tags=["research"])

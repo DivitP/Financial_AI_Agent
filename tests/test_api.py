@@ -1,4 +1,5 @@
 from __future__ import annotations
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 
@@ -127,3 +128,41 @@ def test_research_run_accepts_ui_scope_and_streams_durable_events(tmp_path) -> N
     with app.state.database.transaction() as connection:
         connection.execute("UPDATE research_runs SET status='completed' WHERE id=?", (run_id,))
     assert "event: queued" in client.get(f"/api/v1/research-runs/{run_id}/events").text
+
+
+def test_cancel_during_failure_and_retry_are_consistent(tmp_path):
+    app = create_app(tmp_path / "api.db")
+    client = TestClient(app)
+    job = client.post("/api/v1/research-jobs", json={"ticker": "AAPL"}).json()
+    path = f"/api/v1/research-runs/{job['run_id']}"
+    ident = UUID(job["id"])
+
+    def fail_after_cancel(step):
+        assert client.delete(f"/api/v1/research-jobs/{ident}").status_code == 200
+        raise TimeoutError("late failure")
+
+    runner = app.state.runner
+    assert runner.run(ident, fail_after_cancel).status == "cancelled"
+    assert client.get(path).json()["status"] == "cancelled"
+    assert runner.events_after(ident)[-1].kind == "cancelled"
+    assert client.post(path + "/retry").status_code == 200
+    assert client.post(path + "/retry").status_code == 409
+    assert client.post(path + "/cancel").status_code == 200
+    assert client.post(path + "/cancel").status_code == 409
+    assert runner.recover() == []
+
+
+def test_recover_cannot_revive_superseded_job(tmp_path):
+    app = create_app(tmp_path / "api.db")
+    client = TestClient(app)
+    job = client.post("/api/v1/research-jobs", json={"ticker": "AAPL"}).json()
+    runner = app.state.runner
+    ident = UUID(job["id"])
+
+    def fail(step):
+        raise TimeoutError()
+
+    assert runner.run(ident, fail).status == "failed"
+    assert client.post(f"/api/v1/research-runs/{job['run_id']}/retry").status_code == 200
+    assert runner.recover() == []
+    assert runner.run(ident).status == "failed"

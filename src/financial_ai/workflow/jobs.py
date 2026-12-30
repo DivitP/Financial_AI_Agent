@@ -70,7 +70,10 @@ class LocalResearchJobRunner:
         with self.database.transaction() as connection:
             connection.execute("UPDATE jobs SET attempt=attempt WHERE 0")
             rows = connection.execute(
-                "SELECT id, attempt FROM jobs WHERE status IN ('running', 'failed')"
+                """SELECT j.id, j.run_id, j.attempt FROM jobs j
+                JOIN research_runs r ON r.id=j.run_id
+                WHERE j.status IN ('running', 'failed') AND r.status NOT IN ('cancelled','completed')
+                AND j.id=(SELECT id FROM jobs WHERE run_id=j.run_id ORDER BY created_at DESC, id DESC LIMIT 1)"""
             ).fetchall()
             for row in rows:
                 if (
@@ -87,22 +90,45 @@ class LocalResearchJobRunner:
                     "UPDATE jobs SET status = 'pending', updated_at = ? WHERE id = ?",
                     (_now(), str(job_id)),
                 )
+                connection.execute(
+                    "UPDATE research_runs SET status='pending' WHERE id=?", (row["run_id"],)
+                )
                 self._event(connection, job_id, "recovered", {"retry_state": "pending"})
                 recovered.append(job_id)
         return recovered
 
     def cancel(self, job_id: UUID) -> bool:
-        with self.database.transaction() as connection:
-            row = connection.execute(
-                "SELECT status FROM jobs WHERE id = ?", (str(job_id),)
-            ).fetchone()
-            if row is None or row["status"] in {"completed", "failed", "cancelled"}:
-                return False
-            connection.execute(
-                "UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE id = ?",
-                (_now(), str(job_id)),
+        return self._cancel("id", job_id)
+
+    def cancel_run(self, run_id: UUID) -> bool:
+        return self._cancel("run_id", run_id)
+
+    def _cancel(self, field: Literal["id", "run_id"], ident: UUID) -> bool:
+        with self.database.transaction() as db:
+            db.execute("UPDATE jobs SET attempt=attempt WHERE 0")
+            query = (
+                "SELECT id,run_id FROM jobs WHERE id=?"
+                if field == "id"
+                else "SELECT id,run_id FROM jobs WHERE run_id=? ORDER BY created_at DESC,id DESC LIMIT 1"
             )
-            self._event(connection, job_id, "cancelled", {"percentage": 0})
+            row = db.execute(query, (str(ident),)).fetchone()
+            if (
+                not row
+                or not db.execute(
+                    "UPDATE jobs SET status='cancelled', updated_at=? WHERE id=? AND status IN ('pending','running')",
+                    (_now(), row["id"]),
+                ).rowcount
+            ):
+                return False
+            db.execute(
+                "UPDATE research_runs SET status='cancelled' WHERE id=? AND status IN ('pending','running')",
+                (row["run_id"],),
+            )
+            db.execute(
+                "UPDATE job_steps SET status='cancelled', updated_at=? WHERE job_id=? AND status='running'",
+                (_now(), row["id"]),
+            )
+            self._event(db, UUID(row["id"]), "cancelled", {"percentage": 0})
             return True
 
     def run(self, job_id: UUID, handler: StepHandler | None = None) -> Job:
@@ -127,6 +153,11 @@ class LocalResearchJobRunner:
                 raise KeyError(f"Unknown job: {job_id}")
             if row["status"] in {"cancelled", "completed", "running"}:
                 return Job(job_id, UUID(row["run_id"]), row["status"], int(row["attempt"]))
+            if row["status"] == "failed" and connection.execute(
+                "SELECT id FROM jobs WHERE run_id=? ORDER BY created_at DESC,id DESC LIMIT 1",
+                (row["run_id"],),
+            ).fetchone()["id"] != str(job_id):
+                return Job(job_id, UUID(row["run_id"]), "failed", int(row["attempt"]))
             if row["attempt"] >= self.max_attempts:
                 raise QuotaExceeded("Job retry attempts")
             if (
@@ -146,8 +177,6 @@ class LocalResearchJobRunner:
 
         try:
             for index, lane in enumerate(self.lanes, start=1):
-                if self._is_cancelled(job_id):
-                    return self._job(job_id)
                 percentage = index * 100 // len(self.lanes)
                 with self.database.connect() as connection:
                     completed = connection.execute(
@@ -157,6 +186,8 @@ class LocalResearchJobRunner:
                 if completed and completed["status"] == "completed":
                     continue
                 with self.database.transaction() as connection:
+                    if not self._active_step(connection, job_id):
+                        return self._job(job_id)
                     connection.execute(
                         """
                         INSERT INTO job_steps(job_id, lane, status, percentage, updated_at)
@@ -175,9 +206,9 @@ class LocalResearchJobRunner:
                     with observe("node", lane):
                         self.quotas.charge("calls")
                         handler(lane)
-                if self._is_cancelled(job_id):
-                    return self._job(job_id)
                 with self.database.transaction() as connection:
+                    if not self._active_step(connection, job_id):
+                        return self._job(job_id)
                     run_status = connection.execute(
                         "SELECT status FROM research_runs WHERE id=?", (str(row["run_id"]),)
                     ).fetchone()
@@ -191,15 +222,16 @@ class LocalResearchJobRunner:
                         connection, job_id, "progress", {"lane": lane, "percentage": percentage}
                     )
             with self.database.transaction() as connection:
+                if not connection.execute(
+                    "UPDATE jobs SET status='completed', updated_at=? WHERE id=? AND status='running'",
+                    (_now(), str(job_id)),
+                ).rowcount:
+                    return self._job(job_id)
                 run = connection.execute(
                     "SELECT status FROM research_runs WHERE id=?", (str(row["run_id"]),)
                 ).fetchone()
                 if run and run["status"] == "failed":
                     raise RuntimeError("Research has failed required lanes")
-                connection.execute(
-                    "UPDATE jobs SET status='completed', updated_at=? WHERE id=?",
-                    (_now(), str(job_id)),
-                )
                 self._event(connection, job_id, "completed", {"percentage": 100})
                 connection.execute(
                     "UPDATE research_runs SET status='completed' WHERE id=? AND status!='cancelled'",
@@ -207,6 +239,11 @@ class LocalResearchJobRunner:
                 )
         except Exception as error:
             with self.database.transaction() as connection:
+                if not connection.execute(
+                    "UPDATE jobs SET status='failed', error_message=?, updated_at=? WHERE id=? AND status='running'",
+                    (failure_reason(error), _now(), str(job_id)),
+                ).rowcount:
+                    return self._job(job_id)
                 connection.execute(
                     "UPDATE research_runs SET status='failed' WHERE id=? AND status!='cancelled'",
                     (str(row["run_id"]),),
@@ -214,10 +251,6 @@ class LocalResearchJobRunner:
                 connection.execute(
                     "UPDATE job_steps SET status='failed', updated_at=? WHERE job_id=? AND status='running'",
                     (_now(), str(job_id)),
-                )
-                connection.execute(
-                    "UPDATE jobs SET status='failed', error_message=?, updated_at=? WHERE id=?",
-                    (failure_reason(error), _now(), str(job_id)),
                 )
                 self._event(
                     connection,
@@ -259,8 +292,16 @@ class LocalResearchJobRunner:
             )
             return cursor.rowcount
 
-    def _is_cancelled(self, job_id: UUID) -> bool:
-        return self._job(job_id).status == "cancelled"
+    @staticmethod
+    def _active_step(connection, job_id):
+        # Acquire the database writer lock before checking a competing cancellation.
+        connection.execute("UPDATE jobs SET attempt=attempt WHERE 0")
+        return (
+            connection.execute("SELECT status FROM jobs WHERE id=?", (str(job_id),)).fetchone()[
+                "status"
+            ]
+            == "running"
+        )
 
     def _job(self, job_id: UUID) -> Job:
         with self.database.connect() as connection:
