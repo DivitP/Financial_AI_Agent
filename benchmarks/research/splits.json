@@ -1,0 +1,20 @@
+{
+  "dev": {
+    "counts": {
+      "synthetic": 120,
+      "fin": 30,
+      "tat": 30,
+      "fb": 30
+    },
+    "sha256": "8b0c2b10a8d40fd5b3bb603edd9acb6c013eaed4ab941d5f7bed3f8cfb29d688"
+  },
+  "held": {
+    "counts": {
+      "synthetic": 80,
+      "fin": 20,
+      "tat": 20,
+      "fb": 20
+    },
+    "sha256": "53c6d9c9dff6fb41716af909064a52a9baa06e4072658b49e702deb87d94450c"
+  }
+}

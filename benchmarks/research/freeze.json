@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "files": {
+    "corpus.py": "44d024a488d8649a95efca9e58e131b17b91b434fd1661d093ca893afee42f0a",
+    "scoring.py": "e054b5bad925e63c52f6d107fa6e4a4853f783107d7c9e802798c918a6c49bdb",
+    "evaluate.py": "a3bed06cc2989c6dc4bb4e5219acfb6c223a1ad2e7fd3ade38b84c2d1f9bbc62",
+    "run.py": "da370dcf50ef5ad6a660bc28012e98ea89e89b6beaa75f1d63f0a8e6dd7cf3b8",
+    "fetch.py": "fd62f90e0811c48fb84e1b34f164bef8e3126fcab43efe37d09c6279a2d694c4"
+  }
+}

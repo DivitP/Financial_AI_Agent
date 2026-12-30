@@ -10,6 +10,13 @@ Flask and the old agents remain pending the [retirement gates](docs/replacement-
 API health, synthetic demo output and passing fixture tests do not validate live
 financial accuracy or investment performance.
 
+## Research evaluation
+
+The [frozen baseline protocol](docs/research-evaluation.md) reproduces the
+original worker and retrieval measurements from Git in a temporary directory.
+The [experiment log](docs/research-experiments.md) separates synthetic tests,
+public financial retrieval samples and unavailable model evaluations.
+
 ## Start here
 
 | Mode | What you get | Requirements |
