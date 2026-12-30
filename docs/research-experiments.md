@@ -434,3 +434,164 @@ and production build passed. Six real PostgreSQL/Redis tests and one Chroma
 test skipped. Browser release tests were outside this run. The original
 baseline tag and all frozen v1 files are unchanged. No held-out scoring
 or model-quality evaluation was performed.
+
+## Milestone 4 • 2026-12-30 • Adaptive orchestration
+
+The immediate predecessor was f6ab60e. The original reference remains
+7c0f3e0. No benchmark v1 files, held-out cases or scoring rules changed.
+All experiments ran locally on CPU with no model calls or paid requests.
+The legacy agent functions mix live discovery and inference. Replaying
+them with invented answers would not test reasoning. The comparisons
+below separate deterministic analyst dispatch, worker scheduling and
+development query coverage. No Ollama executable or installed Ollama
+model was available for a matched live comparison.
+
+### M4.1 • Does specialist dispatch add value?
+
+**Problem and hypothesis.** Independent technical and financial work
+could benefit from concurrency. The main pipeline already exchanges
+normalized snapshots with verified evidence IDs. Test the existing
+`FundamentalAnalystNode` and `TechnicalQuantAnalystNode` before adding a
+second layer of analysts to that pipeline.
+
+**Method.** `benchmarks.analyst_ablation` builds one shared context per
+invented equity (AAPL, MSFT, NVDA) from synthetic-v1. It computes normalized
+observations once, outside timing. Each arm gets the same four observations.
+The single analyst packages them in one typed finding. The existing nodes
+package them separately in sequence, via a warm two-thread pool or only for
+the requested financial, technical or combined topic. All arms apply the
+same final requested-claim selection. Check gross margin, revenue growth
+and five- and twenty-day moving averages against independent arithmetic
+and exact synthetic evidence IDs. The initial test expected the unit label
+`ratio`. Inspection of MetricResult confirmed fractional storage with
+`percent` display units, so the test expectation was corrected before timing.
+
+Rotate arm order, discard one warmup per case and time 100 passes over nine
+cases. Intervals resample repeat indices with all nine cases together using
+the v1 bootstrap (1,000 draws, seed 1729). They describe timing variation.
+
+| Dispatch | Node calls | Median µs (95% interval) | Exact requested claim checks |
+|---|---:|---:|---:|
+| Single deterministic analyst | 900 | 5.21 (5.13–5.29) | 2,400/2,400 |
+| Existing specialists, serial | 1,800 | 7.29 (7.25–7.29) | 2,400/2,400 |
+| Existing specialists, threaded | 1,800 | 24.75 (24.50–25.04) | 2,400/2,400 |
+| Requested specialists only | 1,200 | 5.38 (5.29–5.46) | 2,400/2,400 |
+
+**Decision.** Reject threading these lightweight calculations and adding
+extra analyst passes to the report. Routing removed one-third of specialist
+calls but showed no advantage over one analyst on this task. The repeated
+claims represent 24 distinct checks per pass. This measures packaging
+and dispatch, with no assessment of narrative quality, financial reasoning
+or real-market accuracy. Keep the existing typed snapshots and independent
+report verification as the handoff between stages.
+
+### M4.2 • Where can the primary worker save time?
+
+**Problem and hypothesis.** ResearchPipeline.collect always traversed six
+sources serially. A price request triggered chart rendering, SEC work and
+news. The live collector already shares the market response across three
+lanes and filing metadata across two. Overlap only the independent feed
+with SEC to avoid duplicating those requests. Route both source collection
+and downstream calculations by the requested evidence.
+
+**Setup.** `benchmarks.workflow_ablation` runs a 2×2 comparison on the same
+candidate build. Six synthetic queries cover price, fundamentals, technical
+conditions, news, a combined request and an ambiguous request. Each uses
+the same underlying AAPL synthetic-v1 evidence and common resource limits.
+The full arms omit the routing hint. The requested sections used for scoring
+remain fixed. Inject 20 ms waits for each SEC lane and 35 ms for news.
+After one full warmup, rotate order across eight blocks of six requests per
+arm. Time POST, durable execution and GET latest report. Check the exact
+section set, requested findings, values, inputs and citations after replacing
+run-local IDs with their exact URLs. Check for duplicate collector calls.
+Bootstrap complete blocks with the same v1 settings. The p95 uses nearest
+rank. Throughput is serial jobs per second.
+
+| Worker mode | Median ms (95% interval) | p95 ms | Jobs/s | Collector calls | Matched requested sections |
+|---|---:|---:|---:|---:|---:|
+| Full, serial | 185.34 (184.10–186.54) | 200.13 | 5.35 | 288 | 224/224 |
+| Full, overlapping feed | 140.26 (139.42–143.90) | 163.42 | 6.99 | 288 | 224/224 |
+| Routed, serial | 86.88 (78.19–93.88) | 185.80 | 10.17 | 184 | 224/224 |
+| Routed, overlapping feed | 91.68 (81.93–98.41) | 142.11 | 11.57 | 184 | 224/224 |
+
+**Interpretation.** Relative to full serial, mean paired savings were
+43.65 ms (40.30–47.02) for overlap alone, 88.43 ms (85.68–91.62) for routing
+alone and 100.30 ms (95.06–103.97) together. Routing cut lane calls by
+36.1%. Those counts are collector invocations, not network calls. The combined
+arm had a worse median than routing alone, although its p95 and throughput
+improved. Only two of six routed cases could overlap. Across all cases the
+paired mean benefit of adding overlap to routing was 11.88 ms (7.66–15.35).
+The combined finance/news case fell from 139.73 to 102.45 ms median.
+Timings include storage and scheduling jitter. Simulated waits cannot
+establish live speedup. The workload is deliberately rich in short prompts.
+
+**Decision.** Retain question-directed execution and bounded feed overlap.
+Keep custom collectors serial by default. A barrier test exercising the
+actual live adapter with offline transports confirmed five distinct HTTP
+requests for a financial/news query with the HTTP cache disabled. It charged
+three job steps, five lanes, five HTTP attempts and one article to the run.
+Additional tests cover a timed-out feed, partial publication, failure-only
+retry, quota propagation and cancellation with a fetch in flight.
+
+### M4.3 • Routing coverage outside short requests
+
+**Problem and experiment.** A short vocabulary initially narrowed none of
+the 174 answerable v1 development questions. It also narrowed 12 ambiguous
+margin questions. Inspect only development inputs. Recognize explicit
+financial phrases, fiscal years, arithmetic and unit modifiers, and require
+a named margin type. Unknown terms keep the full plan. Evaluate selection
+frequency separately from retrieval, since these datasets provide evidence
+labels but no gold orchestration plans.
+
+| Development input | Narrow plans | Without statement access |
+|---|---:|---:|
+| Invented, answerable | 84/84 | 0 |
+| Invented, unanswerable | 0/36 | 0 |
+| FinQA | 1/30 | 0 |
+| TAT-QA | 0/30 | 0 |
+| FinanceBench | 0/30 | 0 |
+
+**Decision and limits.** Keep conservative fallback and make the planned
+work visible. The invented questions reuse templates. Long public questions
+often include company names, instructions and specialized topics outside
+the vocabulary. Only 1/90 public questions narrowed, so do not extrapolate
+the short-query savings to this population. Having statement access does
+not establish that a particular issuer, period or answer is available.
+The question is a routing hint. It does not trigger model generation.
+See [worker behavior](replacement-workflow.md#question-directed-collection).
+
+### M4.4 • Original comparison and regression gate
+
+The frozen v1 process comparison `paired-20261230T112505878616Z` used
+candidate source digest
+`722f3693a7a8e6fb7369b425e68cc407074a4c4b754fec2f1d91f7df786651e9`.
+The measured source digest matched the final application files. Both
+arms completed 63/63 standard jobs with all eight sections and 8/8 checked
+values, detected all 18 injected failures and kept 15 partial reports.
+Original warm medians were 89.98, 85.26 and 85.61 ms against 88.46, 88.44
+and 87.87 ms. There is no consistent default full-run speedup. This replay
+uses neither configured feeds nor focused requests. Candidate brief counts
+remained one per process versus 21 originally. Every ranked development
+list and aggregate retrieval metric matched M3. There was no held-out
+scoring, live inference or model token usage.
+
+To reproduce, use the saved v1 public inputs and the existing environment.
+The temporary working directory avoids loading repository provider settings.
+The test API limit accommodates the paired replay without changing the
+persistent per-run limits.
+
+```sh
+.venv/bin/python -m benchmarks.analyst_ablation
+root=$PWD
+work=$(mktemp -d)
+(cd "$work" && env -i PATH="$PATH" HOME="$HOME" API_REQUESTS_PER_MINUTE=10000 \
+  PYTHONPATH="$root/src:$root" "$root/.venv/bin/python" -m benchmarks.workflow_ablation)
+.venv/bin/python -m benchmarks.compare_development
+make check
+```
+
+`make check` passed with 475 Python tests, 42 React tests, 90.26% replacement
+line coverage, 76.28% branch coverage, lint, formatting, type checks and
+production build. Six PostgreSQL/Redis integration tests and one optional
+Chroma test skipped. Browser release checks and real providers were outside
+this run. The original Git tag and frozen v1 benchmark files remain intact.
