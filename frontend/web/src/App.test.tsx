@@ -125,7 +125,7 @@ describe("research workspace", () => {
                   run_id: "test",
                   version: 1,
                   as_of: "2026-09-04T00:00:00Z",
-                  model_configuration: { composer: "deterministic-v1" },
+                  model_configuration: { composer: "verified-pipeline-v2" },
                   decision_brief: ["Revenue evidence is available."],
                   sections: [
                     {
@@ -142,6 +142,10 @@ describe("research workspace", () => {
     );
     renderApp("/runs/test");
     expect(await screen.findByRole("heading", { name: "Decision brief" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Source 1" })).toHaveAttribute(
+      "href",
+      "https://www.sec.gov/example",
+    );
     expect(screen.getByRole("link", { name: "evidence-1" })).toHaveAttribute(
       "href",
       "https://www.sec.gov/example",

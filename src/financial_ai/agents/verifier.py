@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from enum import Enum
+from math import isfinite
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -74,12 +75,31 @@ class ClaimContradictionVerifier:
         as_of: datetime,
         max_age: timedelta = timedelta(days=30),
     ) -> VerificationResult:
-        source_by_key = {(item.metric_name, item.evidence_id): item for item in metrics}
-        evidence_ids = {item.evidence_id for item in metrics}
-        conflicting = {
-            name
-            for name in {item.metric_name for item in metrics}
-            if len({item.value for item in metrics if item.metric_name == name}) > 1
+        if as_of.utcoffset() is None or max_age < timedelta(0):
+            raise ValueError("Invalid verification cutoff or age")
+        source_by_key: dict[tuple, MetricObservation] = {}
+        values: dict[tuple, set[float]] = {}
+
+        def comparison(item):
+            return (
+                item.run_id,
+                item.instrument_id,
+                item.metric_name,
+                item.period or item.observed_at,
+                item.unit,
+            )
+
+        for item in metrics:
+            key = (item.metric_name, item.evidence_id, item.period)
+            if key in source_by_key and source_by_key[key] != item:
+                raise ValueError("Ambiguous observation identity")
+            source_by_key[key] = item
+            if timedelta(0) <= as_of - item.observed_at <= max_age:
+                values.setdefault(comparison(item), set()).add(item.value)
+        evidence_ids = {
+            item.evidence_id
+            for item in metrics
+            if timedelta(0) <= as_of - item.observed_at <= max_age
         }
         approved: list[VerifiableClaim] = []
         blocked: list[BlockedClaim] = []
@@ -87,19 +107,30 @@ class ClaimContradictionVerifier:
             reasons: list[str] = []
             if not set(claim.evidence_ids).issubset(evidence_ids):
                 reasons.append("missing citation")
-            if as_of - claim.observed_at > max_age:
+            if claim.observed_at > as_of:
+                reasons.append("future information")
+            elif as_of - claim.observed_at > max_age:
                 reasons.append("stale information")
             if claim.arithmetic and not claim.arithmetic.is_correct():
                 reasons.append("arithmetic mismatch")
             for numeric in claim.numeric_claims:
-                source = source_by_key.get((numeric.metric_name, numeric.evidence_id))
+                if numeric.evidence_id not in claim.evidence_ids:
+                    reasons.append("uncited numeric input")
+                source = source_by_key.get(
+                    (numeric.metric_name, numeric.evidence_id, numeric.period)
+                )
                 if source is None:
                     reasons.append(f"unsupported metric {numeric.metric_name}")
-                elif (source.value, source.unit) != (numeric.value, numeric.unit):
+                elif not isfinite(source.value) or (source.value, source.unit) != (
+                    numeric.value,
+                    numeric.unit,
+                ):
                     reasons.append(f"unit or value mismatch for {numeric.metric_name}")
+                elif source.observed_at > as_of:
+                    reasons.append("future source metric")
                 elif as_of - source.observed_at > max_age:
                     reasons.append(f"stale source metric {numeric.metric_name}")
-                if numeric.metric_name in conflicting:
+                if source and len(values.get(comparison(source), set())) > 1:
                     reasons.append(f"contradictory source values for {numeric.metric_name}")
             if reasons:
                 blocked.append(

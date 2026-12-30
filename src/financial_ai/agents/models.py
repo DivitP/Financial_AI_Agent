@@ -11,7 +11,21 @@ class AgentModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class FilingInput(AgentModel):
+    tag: str
+    period_start: str | None
+    period_end: str
+    accession_number: str = Field(min_length=1)
+    filed_at: str
+    accepted_at: str | None
+    form: str
+    value: str
+    unit: str
+
+
 class NumericClaim(AgentModel):
+    period: str | None = None
+    inputs: list[FilingInput] = Field(default_factory=list)
     metric_name: str = Field(min_length=1)
     value: float
     unit: str = Field(min_length=1)

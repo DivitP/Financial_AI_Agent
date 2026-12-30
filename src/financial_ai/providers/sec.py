@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from financial_ai.domain.sec_concepts import STATEMENTS
 from financial_ai.data.http import HttpRequest, SharedHttpClient
 
 
@@ -226,20 +227,12 @@ def sec_document_url(cik: str, accession_number: str, primary_document: str) -> 
 
 
 def _statement_for_tag(tag: str) -> str | None:
-    if tag in {"Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "NetIncomeLoss"}:
-        return "income_statement"
-    if tag in {"Assets", "Liabilities", "StockholdersEquity"}:
-        return "balance_sheet"
-    if tag in {
-        "NetCashProvidedByUsedInOperatingActivities",
-        "PaymentsToAcquirePropertyPlantAndEquipment",
-    }:
-        return "cash_flow_statement"
-    return None
+    return STATEMENTS.get(tag)
 
 
 def _date_to_datetime(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).replace(tzinfo=UTC)
+    parsed = datetime.fromisoformat(value)
+    return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _accepted(value: str | None) -> datetime | None:

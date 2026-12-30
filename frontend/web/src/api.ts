@@ -14,6 +14,17 @@ export interface ResearchSnapshot {
   payload: Record<string, unknown> | null;
   error_message: string | null;
 }
+export interface FilingInput {
+  tag: string;
+  value: string;
+  unit: string;
+  period_start: string | null;
+  period_end: string;
+  form: string;
+  accession_number: string;
+  filed_at: string;
+  accepted_at: string | null;
+}
 export interface ResearchReport {
   research_mode?: "synthetic" | "live" | "unknown";
   id: string;
@@ -24,7 +35,12 @@ export interface ResearchReport {
   decision_brief: string[];
   sections: {
     title: string;
-    findings: { summary: string; evidence_ids: string[]; limitations?: string[] }[];
+    findings: {
+      summary: string;
+      evidence_ids: string[];
+      limitations?: string[];
+      numeric_claims?: { metric_name: string; inputs?: FilingInput[] }[];
+    }[];
   }[];
   evidence_links: Record<string, string>;
 }

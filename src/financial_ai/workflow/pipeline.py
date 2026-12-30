@@ -5,19 +5,24 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid5, NAMESPACE_URL
 
 from financial_ai.providers.collected import CollectedLane
 
-from financial_ai.agents.models import AgentFinding
+from financial_ai.agents.models import AgentFinding, NumericClaim
 from financial_ai.analysis.technical import PricePoint, analyze_technical_regime
 from financial_ai.domain.models import Evidence, EvidenceKind, SourceTier
 from financial_ai.reporting import EvidenceBackedReportComposer, EvidenceLink
 from financial_ai.retrieval.index import ResearchIndex, SourceText
 from financial_ai.storage.artifacts import FileSystemArtifactStore
 from financial_ai.workflow.failures import failure_reason
+from financial_ai.workflow.verification import (
+    checked_source,
+    verified_financials,
+    check_timestamps_and_prices,
+)
 
 
 class ResearchPipeline:
@@ -67,6 +72,9 @@ class ResearchPipeline:
                 with observe("node", lane):
                     current_quotas().charge("calls")
                     source = CollectedLane.model_validate(self.collector.collect(lane, self.run))
+                    check_timestamps_and_prices(lane, source, self.run)
+                    if max(source.published_at, source.retrieved_at) > datetime.now(UTC):
+                        raise ValueError("Future source timestamp")
                     if lane == "instrument" and source.payload.get("asset_type") in {
                         "equity",
                         "etf",
@@ -100,8 +108,8 @@ class ResearchPipeline:
                     # External content must pass the untrusted-document boundary before indexing.
                     text = document_text(source.text)
                     checksum = hashlib.sha256(text.encode()).hexdigest()
-                    evidence_id = uuid5(self.run_id, f"{lane}:{source.url}:{checksum}")
                     artifact = self.artifacts.put_text(source.model_dump_json(), category="raw")
+                    evidence_id = uuid5(self.run_id, f"{lane}:{source.url}:{artifact}")
                     evidence = Evidence(
                         id=evidence_id,
                         run_id=self.run_id,
@@ -158,7 +166,7 @@ class ResearchPipeline:
             raise RuntimeError("Quote collection failed; retained other lane evidence")
 
     def analyze(self):
-        from financial_ai.analysis.sec_periods import financial_periods
+        from financial_ai.analysis.sec_periods import select_annual
         from financial_ai.analysis.fundamentals import analyze_financial_quality
 
         rows = {r["lane"]: r for r in self.repository.snapshots(self.run_id)}
@@ -170,8 +178,10 @@ class ResearchPipeline:
         else:
             data = None
         if data:
-            periods = financial_periods(data.get("facts", []))
-            metrics = analyze_financial_quality(periods)
+            annual = select_annual(
+                data.get("facts", []), as_of=datetime.fromisoformat(data["retrieved_at"])
+            )
+            metrics = analyze_financial_quality(annual.periods)
             self.repository.upsert_snapshot(
                 self.run_id,
                 "fundamentals",
@@ -183,7 +193,8 @@ class ResearchPipeline:
                     },
                     "evidence_id": data["evidence_id"],
                     "limitations": [
-                        "Latest-filed annual USD facts only; missing metrics are not estimated."
+                        "Latest eligible annual USD facts only. Missing metrics are not estimated.",
+                        *annual.warnings,
                     ],
                     "synthetic": data.get("synthetic", False),
                 },
@@ -253,47 +264,107 @@ class ResearchPipeline:
         from contextlib import closing
 
         snapshots = self.repository.snapshots(self.run_id)
-        failures = [r["lane"] for r in snapshots if r["status"] == "failed"]
+        as_of = datetime.now(UTC)
+        failures = sorted(r["lane"] for r in snapshots if r["status"] == "failed")
+        loaded = {
+            r["lane"]: json.loads(r["payload_json"])
+            for r in snapshots
+            if r["status"] == "completed"
+        }
         with closing(self.repository.database.connect()) as db:
-            evidence = db.execute(
-                "SELECT * FROM evidence WHERE run_id=? ORDER BY id", (str(self.run_id),)
-            ).fetchall()
+            records = {
+                r["id"]: r
+                for r in db.execute(
+                    "SELECT * FROM evidence WHERE run_id=?", (str(self.run_id),)
+                ).fetchall()
+            }
         sections: dict[str, list[AgentFinding]] = {}
         links = []
-        for row in evidence:
-            # Extractive composition: no free-form model claims can bypass source checking.
-            ident = UUID(row["id"])
-            finding = AgentFinding(
-                summary=row["excerpt"][:1500],
-                evidence_ids=[ident],
-                limitations=["Extractive source summary; not personalized investment advice."]
-                + (
-                    ["SYNTHETIC SAMPLE: invented data, not real financial evidence."]
-                    if row["source_tier"] == "synthetic"
-                    else []
-                )
-                + (["Unavailable lanes: " + ", ".join(failures)] if failures else []),
-            )
-            sections.setdefault(row["locator"], []).append(finding)
-            links.append(EvidenceLink(evidence_id=ident, exact_url=row["exact_url"]))
-        for row in snapshots:
-            if row["lane"] not in {"technical", "fundamentals"} or row["status"] != "completed":
+        evidence = []
+        # Only the active snapshot for each lane belongs in this report version.
+        # Order by research relevance, independent of run IDs and collection timing.
+        for lane in ("quote", "statements", "ohlcv", "filings", "news", "instrument"):
+            payload = loaded.get(lane)
+            if not payload or payload.get("status") == "not_applicable":
                 continue
-            data = json.loads(row["payload_json"])
-            if row["lane"] == "technical":
-                summary = f"Historical technical conditions: {data['trend']}; momentum {data['momentum']}; regime {data['regime']}."
+            row = records[payload["evidence_id"]]
+            if row["locator"] != lane:
+                raise ValueError("Wrong evidence lane")
+            source = checked_source(self.artifacts, row, payload, as_of)
+            check_timestamps_and_prices(lane, source, self.run)
+            evidence.append(row)
+            ident = UUID(row["id"])
+            links.append(EvidenceLink(evidence_id=ident, exact_url=row["exact_url"]))
+            prefix = "SYNTHETIC SAMPLE — " if row["source_tier"] == "synthetic" else ""
+            notes = list(source.limitations)
+            if lane in {"quote", "ohlcv"} and as_of - source.published_at > timedelta(days=7):
+                notes.append("Historical market data. Observation is more than seven days old.")
+            if failures:
+                notes.append("Unavailable lanes: " + ", ".join(failures))
+            numbers = []
+            if lane == "quote":
+                payload = source.payload
+                numbers = [
+                    NumericClaim(
+                        metric_name="price",
+                        value=payload["price"],
+                        unit=f"{payload['currency']} per share",
+                        evidence_id=ident,
+                        period=payload.get("as_of", source.published_at.isoformat()),
+                    )
+                ]
+                text = f"{self.run['symbol']} price {payload['price']} {payload['currency']} per share, as of {payload.get('as_of', source.published_at.isoformat())} ({source.provider}, {payload.get('adjustment_policy', 'adjustment unknown')})."
+            elif lane == "statements":
+                text = "Annual statement inputs. See fundamentals for verified values and source records."
+            elif lane == "ohlcv":
+                text = f"Historical prices from {source.provider} through {source.published_at.isoformat()} ({payload.get('currency', 'currency unavailable')} per share, {payload.get('adjustment_policy', 'adjustment unknown')})."
             else:
-                summary = "Annual financial quality: " + "; ".join(
-                    f"{name}: {metric['display']}" for name, metric in data["metrics"].items()
-                )
-            sections[row["lane"]] = [
+                text = row["excerpt"][:1500]
+            sections[lane] = [
                 AgentFinding(
-                    summary=("SYNTHETIC SAMPLE — invented data. " if data.get("synthetic") else "")
-                    + summary,
-                    evidence_ids=[UUID(data["evidence_id"])],
-                    limitations=data["limitations"],
+                    summary=prefix + text,
+                    evidence_ids=[ident],
+                    limitations=notes,
+                    numeric_claims=numbers,
                 )
             ]
+            if lane == "statements" and "fundamentals" in loaded:
+                sections["fundamentals"] = verified_financials(
+                    self.run, source, ident, loaded["fundamentals"], as_of
+                )
+            if lane == "ohlcv" and "technical" in loaded:
+                data = loaded["technical"]
+                if data["evidence_id"] != str(ident):
+                    raise ValueError("Technical source mismatch")
+                result = analyze_technical_regime(
+                    [
+                        PricePoint(
+                            datetime.fromisoformat(c["timestamp"]), c["close"], c.get("volume")
+                        )
+                        for c in source.payload.get("candles", [])
+                    ]
+                )
+                if any(data[k] != v for k, v in asdict(result).items()):
+                    raise ValueError("Technical snapshot mismatch")
+                summary = f"Historical technical conditions: {result.trend}; momentum {result.momentum}; regime {result.regime}."
+                sections["technical"] = [
+                    AgentFinding(
+                        summary=prefix + summary,
+                        evidence_ids=[ident],
+                        limitations=notes + ["Descriptive historical indicators only."],
+                    )
+                ]
+        order = (
+            "quote",
+            "fundamentals",
+            "technical",
+            "filings",
+            "news",
+            "instrument",
+            "statements",
+            "ohlcv",
+        )
+        sections = {name: sections[name] for name in order if name in sections}
         composer = EvidenceBackedReportComposer()
         mode = (
             "synthetic"
@@ -311,10 +382,10 @@ class ResearchPipeline:
             run_id=self.run_id,
             sections=sections,
             evidence_links=links,
-            as_of=datetime.now(UTC),
+            as_of=as_of,
             version=int(previous["version"]) + 1 if previous else 1,
             model_config={
-                "composer": "extractive-pipeline-v1",
+                "composer": "verified-pipeline-v2",
                 "llm": "disabled",
                 "research_mode": mode,
             },

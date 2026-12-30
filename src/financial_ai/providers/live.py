@@ -38,6 +38,8 @@ class LiveCollector:
                     raise ValueError("Market response unavailable")
                 self.market = json.loads(response.body)["chart"]["result"][0]
             meta = self.market["meta"]
+            if meta.get("symbol", symbol).upper() != symbol:
+                raise ValueError("Market data symbol mismatch")
             if meta["instrumentType"] not in {"EQUITY", "ETF"}:
                 raise ValueError("Only equity and ETF instruments are supported")
             currency, zone = meta["currency"], meta["exchangeTimezoneName"]
@@ -78,6 +80,7 @@ class LiveCollector:
                 payload = {
                     **common,
                     "candles": candles,
+                    "as_of": candles[-1]["timestamp"],
                     "adjustment_policy": "provider_adjusted_close",
                 }
                 text = f"{symbol} historical adjusted closes in {currency}: " + "; ".join(
@@ -97,7 +100,12 @@ class LiveCollector:
         sec = SecFilingCollector(self.http)
         if lane in {"filings", "statements"}:
             if self.filings is None:
-                self.filings = sec.collect_filings(symbol)
+                self.filings = [
+                    f
+                    for f in sec.collect_filings(symbol)
+                    if f.filed_at <= now
+                    and (f.accepted_at <= now if f.accepted_at else f.filed_at.date() < now.date())
+                ]
             if not self.filings:
                 raise ValueError("No supported SEC company filings available")
             latest = max(self.filings, key=lambda filing: filing.filed_at)
@@ -106,7 +114,7 @@ class LiveCollector:
                     provider="sec",
                     url=latest.url,
                     retrieved_at=now,
-                    published_at=latest.filed_at,
+                    published_at=latest.accepted_at or latest.filed_at,
                     payload={"items": [f.model_dump(mode="json") for f in self.filings[:20]]},
                     text=f"{symbol} filed {latest.form}, accession {latest.accession_number}, on {latest.filed_at.isoformat()}.",
                     limitations=["Filing metadata only; full filing text has not been downloaded."],
@@ -116,6 +124,12 @@ class LiveCollector:
                 latest.cik,
                 {f.accession_number: f.accepted_at for f in self.filings if f.accepted_at},
             )
+            facts = [
+                f
+                for f in facts
+                if f.filed_at <= now
+                and (f.accepted_at <= now if f.accepted_at else f.filed_at.date() < now.date())
+            ]
             facts = sorted(facts, key=lambda f: (f.filed_at, f.period_end), reverse=True)
             if not facts:
                 raise ValueError("No normalized financial statement facts available")
@@ -124,7 +138,7 @@ class LiveCollector:
                 provider="sec",
                 url=url,
                 retrieved_at=now,
-                published_at=max(f.filed_at for f in facts),
+                published_at=max(f.accepted_at or f.filed_at for f in facts),
                 payload={"facts": [f.model_dump(mode="json") for f in facts]},
                 text="\n".join(
                     f"{f.taxonomy}:{f.tag} = {f.value} {f.unit}; period {f.period_start} to {f.period_end}; accession {f.accession_number}."

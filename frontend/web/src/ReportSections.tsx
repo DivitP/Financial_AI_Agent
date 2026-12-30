@@ -38,6 +38,28 @@ export function ReportSections({ report }: { report: ResearchReport }) {
         {section.findings.slice(start, start + 25).map((finding, i) => (
           <article key={start + i}>
             <p>{finding.summary}</p>
+            {finding.numeric_claims?.map((claim, j) =>
+              claim.inputs?.length ? (
+                <details key={j}>
+                  <summary>Filing inputs for {claim.metric_name.replaceAll("_", " ")}</summary>
+                  <ul>
+                    {claim.inputs.map((input, k) => (
+                      <li key={k}>
+                        <strong>{input.tag}</strong> · {input.value} {input.unit}
+                        <br />
+                        {input.period_start ? input.period_start + " to " : "As of "}
+                        {input.period_end} · {input.form} · accession {input.accession_number}
+                        <br />
+                        Filed {input.filed_at} ·{" "}
+                        {input.accepted_at
+                          ? "Accepted " + input.accepted_at
+                          : "Acceptance time unavailable"}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null,
+            )}
             {finding.limitations?.map((text, j) => (
               <p key={j}>Limitation: {text}</p>
             ))}

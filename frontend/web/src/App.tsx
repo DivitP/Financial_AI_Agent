@@ -358,7 +358,15 @@ function Overview({
         <InfoCard
           title="Quote"
           value={stringValue(quote, "price") ?? "Unavailable"}
-          detail={freshness(quote)}
+          detail={[
+            freshness(quote),
+            stringValue(quote, "provider"),
+            stringValue(quote, "currency") && stringValue(quote, "currency") + " per share",
+            stringValue(quote, "as_of") && "As of " + stringValue(quote, "as_of"),
+            stringValue(quote, "adjustment_policy"),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         />
         {isEtf ? (
           <ETFPanel data={etfData} />
@@ -407,6 +415,10 @@ function Overview({
 }
 
 function ReportPanel({ report }: { report: ResearchReport }) {
+  const verified = report.model_configuration?.composer === "verified-pipeline-v2";
+  const brief = verified
+    ? report.sections.flatMap((section) => section.findings.slice(0, 5)).slice(0, 5)
+    : [];
   return (
     <section className="card" aria-labelledby="report-heading">
       <h2 id="report-heading">Decision brief</h2>
@@ -415,7 +427,21 @@ function ReportPanel({ report }: { report: ResearchReport }) {
       </p>
       <ul>
         {report.decision_brief.map((item, i) => (
-          <li key={i}>{item}</li>
+          <li key={i}>
+            {item}
+            {brief[i]?.summary === item &&
+              brief[i].evidence_ids.map((id) => (
+                <a
+                  key={id}
+                  href={safeExternalUrl(report.evidence_links[id])}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {" "}
+                  Source {i + 1}
+                </a>
+              ))}
+          </li>
         ))}
       </ul>
       <ReportSections key={report.id} report={report} />

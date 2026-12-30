@@ -154,6 +154,7 @@ class Evidence(DomainModel):
 
 
 class MetricObservation(DomainModel):
+    period: str | None = None
     id: UUID
     run_id: UUID
     instrument_id: UUID
