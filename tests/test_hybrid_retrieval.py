@@ -160,3 +160,87 @@ def test_excluded_payloads_never_enter_indexes(tmp_path, text):
     with pytest.raises(ValueError, match="excluded"):
         index.index(document)
     assert index.search("Revenue", ticker="AAPL", run_id=document.run_id, as_of=NOW)[0] == []
+
+
+def test_existing_index_backfill_replay_and_exact_cutoff(tmp_path):
+    import sqlite3
+    import json
+    from datetime import timedelta, timezone
+    from contextlib import closing
+
+    db = Database(tmp_path / "source.db")
+    db.migrate_to_latest()
+    stamp = (NOW + timedelta(microseconds=1)).astimezone(timezone(timedelta(hours=-7)))
+    original = source(db, "AAPL").model_copy(update={"published_at": stamp})
+    path = tmp_path / "legacy.db"
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("CREATE TABLE chunks(id TEXT PRIMARY KEY, metadata TEXT NOT NULL)")
+        conn.execute("CREATE VIRTUAL TABLE chunks_fts USING fts5(id UNINDEXED,text)")
+        for row in chunks(original):
+            conn.execute("INSERT INTO chunks VALUES(?,?)", (row["id"], json.dumps(row)))
+            conn.execute("INSERT INTO chunks_fts VALUES(?,?)", (row["id"], row["text"]))
+    index = ResearchIndex(db, path)
+
+    def find(at):
+        return index.search("Revenue", ticker="AAPL", run_id=original.run_id, as_of=at)[0]
+
+    assert not find(NOW)
+    assert find(stamp) == chunks(original)[:1]
+    index.index_many([original, original])
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT count(*) FROM chunk_scope").fetchone()[0] == 2
+    with pytest.raises(ValueError, match="mix evidence"):
+        index.index_many([original, source(db, "MSFT")])
+
+
+def test_hybrid_scope_limits_and_vocabulary_fallback(tmp_path):
+    db = Database(tmp_path / "source.db")
+    db.migrate_to_latest()
+    doc = source(db, "AAPL")
+    index = ResearchIndex(db, tmp_path / "fts.db")
+
+    def search():
+        return index.search("Revenue", ticker="AAPL", run_id=doc.run_id, as_of=NOW, hybrid=True)
+
+    index.index(doc.model_copy(update={"text": "Revenue\n\nThe"}))
+    hits, notes = search()
+    assert hits[0]["text"] == "Revenue" and "vocabulary" in notes[0]
+    index.index(doc.model_copy(update={"text": "\n\n".join(f"Revenue {i}" for i in range(511))}))
+    hits, notes = search()
+    assert len(hits) == 10 and "512" in notes[0]
+
+
+def test_interleaved_rows_filtered_before_candidate_limit(tmp_path):
+    from datetime import timedelta
+
+    db = Database(tmp_path / "source.db")
+    db.migrate_to_latest()
+    target = source(db, "AAPL")
+    other = source(db, "AAPL")
+    index = ResearchIndex(db, tmp_path / "fts.db")
+    index.index(target.model_copy(update={"text": "Opening paragraph."}))
+    noise = "\n\n".join(f"Revenue revenue revenue {i}" for i in range(12))
+    index.index(other.model_copy(update={"text": noise}))
+    index.index_many(
+        [
+            target.model_copy(update={"text": noise, "kind": "article"}),
+            target.model_copy(update={"text": "old " + noise, "period": "2025"}),
+            target.model_copy(
+                update={"text": "future " + noise, "retrieved_at": NOW + timedelta(seconds=1)}
+            ),
+        ]
+    )
+    index.index(target)
+    for hybrid in (False, True):
+        hits, warnings = index.search(
+            "Revenue",
+            run_id=target.run_id,
+            ticker="AAPL",
+            kind="filing",
+            period="2026",
+            as_of=NOW,
+            limit=1,
+            hybrid=hybrid,
+        )
+        assert not warnings
+        assert hits == chunks(target)[:1]
