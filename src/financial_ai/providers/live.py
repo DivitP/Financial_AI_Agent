@@ -24,6 +24,8 @@ class LiveCollector:
             max_response_bytes=20_000_000,
             user_agent=settings.sec_user_agent,
         )
+        # The independent feed can overlap SEC. Keep each shared cache single-owner.
+        self.parallel_news = bool(settings.research_news_feeds)
         self.market = None
         self.filings = None
 

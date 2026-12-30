@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
+import re
 
 from pydantic import Field, model_validator
 
@@ -137,3 +138,58 @@ class AssetAwareResearchPlanner:
                 )
             )
         return ResearchPlan(asset_type=asset_type, horizon=horizon, analyses=analyses)
+
+
+# These are the only evidence paths implemented by the primary worker.
+COLLECTION_LANES = ("instrument", "quote", "ohlcv", "filings", "statements", "news")
+_TOPIC_WORDS = {
+    "quote": {"price", "quote"},
+    "ohlcv": set("trend trends momentum technical volatility drawdown rsi volume chart".split()),
+    "statements": set(
+        "fundamentals revenue revenues income profit equity roe capex cash debt filing filings "
+        "statements financials sales assets liabilities earnings".split()
+    ),
+    "news": {"news", "headline", "headlines", "events"},
+}
+_FILLER = frozenset(
+    "a an and are as at about compare current did for from give has how in is its last latest "
+    "me much of on or recent show the to versus vs was were what what's with".split()
+)
+_FINANCIAL_MODIFIERS = frozenset(
+    "annual fiscal year years end ended prior before after revised amendment reported recorded "
+    "held net gross operating flow total growth change between calculate compute percentage "
+    "percent ratio usd million millions billion billions".split()
+)
+
+
+def collection_plan(scope: dict) -> tuple[tuple[str, ...], str]:
+    """Narrow only explicit, fully recognized requests. Never infer scope from a thesis."""
+    if "collection_lanes" in scope:
+        return tuple(scope["collection_lanes"]), scope["routing_reason"]
+    question = scope.get("research_question")
+    if not question:
+        return COLLECTION_LANES, "Full research"
+    text = question.lower().replace("’", "'")
+    text = re.sub(r"\b(?:gross|operating|net) margins?\b", "financials", text)
+    text = re.sub(r"\bmoving average\b", "technical", text)
+    text = re.sub(r"\b(?:stock|share) price\b", "price", text)
+    words = set(re.findall(r"[\w']+", text)) - _FILLER
+    topics = {topic for topic, terms in _TOPIC_WORDS.items() if words & terms}
+    unknown = words.difference(*_TOPIC_WORDS.values())
+    if "statements" in topics:
+        unknown = {
+            w
+            for w in unknown - _FINANCIAL_MODIFIERS
+            if not re.fullmatch(r"(?:fy)?(?:19|20)\d{2}", w)
+        }
+    if not topics or unknown:
+        return (
+            COLLECTION_LANES,
+            "Full research because the question has unclear or unsupported terms",
+        )
+    topics.update(("instrument", "quote"))
+    if "statements" in topics:
+        topics.add("filings")
+    if scope.get("include_kronos"):
+        topics.add("ohlcv")
+    return tuple(lane for lane in COLLECTION_LANES if lane in topics), "Question-directed research"

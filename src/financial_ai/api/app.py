@@ -16,6 +16,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from settings import get_settings
 from financial_ai.security import SecurityBoundary
 
+from financial_ai.agents.planner import collection_plan
 from financial_ai.api.errors import (
     ApiError,
     api_error_handler,
@@ -260,7 +261,7 @@ def create_app(database_path: Path | str | None = None) -> FastAPI:
             instrument_id=instrument.id,
             requested_at=datetime.now(UTC),
             provider_config_version="local-v1",
-            scope=payload.model_dump(exclude={"ticker"}, exclude_none=True),
+            scope=_planned_scope(payload),
         )
         with database.transaction() as connection:
             repository.add_instrument(instrument, connection)
@@ -284,13 +285,16 @@ def create_app(database_path: Path | str | None = None) -> FastAPI:
             instrument_id=instrument.id,
             requested_at=datetime.now(UTC),
             provider_config_version="initial-research-v1",
-            scope=payload.model_dump(exclude={"ticker"}, exclude_none=True),
+            scope=_planned_scope(payload),
         )
         with database.transaction() as connection:
             repository.add_instrument(instrument, connection)
             repository.add_run(run, connection)
             runner.create(run.id, {"ticker": instrument.symbol}, connection)
+        lanes, reason = collection_plan(run.scope)
         return ResearchRunResponse(
+            collection_lanes=list(lanes),
+            routing_reason=reason,
             id=run.id,
             status=run.status.value,
             ticker=instrument.symbol,
@@ -555,6 +559,14 @@ def _job_response(job: Job, correlation_id: str) -> JobResponse:
     )
 
 
+def _planned_scope(payload: CreateResearchJobRequest) -> dict:
+    scope = payload.model_dump(exclude={"ticker"}, exclude_none=True)
+    lanes, reason = collection_plan(scope)
+    # Pin routing across restarts without persisting the question text.
+    scope.pop("research_question", None)
+    return dict(scope, collection_lanes=list(lanes), routing_reason=reason)
+
+
 def _saved_instrument(database: Database, ticker: str) -> Instrument:
     with database.connect() as db:
         row = db.execute(
@@ -577,7 +589,10 @@ def _run_or_error(repository: ResearchRepository, run_id: UUID):
 
 
 def _run_response(row, correlation_id: str) -> ResearchRunResponse:
+    lanes, reason = collection_plan(json.loads(row["scope_json"]))
     return ResearchRunResponse(
+        collection_lanes=list(lanes),
+        routing_reason=reason,
         id=UUID(row["id"]),
         status=row["status"],
         ticker=row["symbol"],

@@ -18,6 +18,7 @@ class ApiSchema(BaseModel):
 
 class CreateResearchJobRequest(ApiSchema):
     ticker: str = Field(min_length=1, max_length=15)
+    research_question: str | None = Field(default=None, max_length=1000)
     investment_horizon: Literal["short", "medium", "long"] | None = None
     risk_lens: Literal["conservative", "balanced", "growth"] | None = None
     thesis: str | None = Field(default=None, max_length=500)
@@ -32,9 +33,9 @@ class CreateResearchJobRequest(ApiSchema):
             raise ValueError("ticker must contain only letters, numbers, '.', '_' or '-'")
         return normalized
 
-    @field_validator("thesis")
+    @field_validator("thesis", "research_question")
     @classmethod
-    def normalize_thesis(cls, value: str | None) -> str | None:
+    def normalize_text(cls, value: str | None) -> str | None:
         return value.strip() or None if value else None
 
 
@@ -46,6 +47,8 @@ class JobResponse(ApiSchema):
 
 
 class ResearchRunResponse(ApiSchema):
+    collection_lanes: list[str]
+    routing_reason: str
     id: UUID
     status: Literal["pending", "running", "completed", "failed", "cancelled"]
     ticker: str

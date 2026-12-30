@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from contextvars import copy_context
 import hashlib
 import json
 from dataclasses import asdict
@@ -11,6 +14,7 @@ from uuid import UUID, uuid5, NAMESPACE_URL
 
 from financial_ai.providers.collected import CollectedLane
 
+from financial_ai.agents.planner import COLLECTION_LANES, collection_plan
 from financial_ai.agents.models import AgentFinding, NumericClaim
 from financial_ai.analysis.technical import PricePoint, analyze_technical_regime
 from financial_ai.domain.models import Evidence, EvidenceKind, SourceTier
@@ -27,13 +31,14 @@ from financial_ai.workflow.verification import (
 
 
 class ResearchPipeline:
-    lanes = ("instrument", "quote", "ohlcv", "filings", "statements", "news")
+    lanes = COLLECTION_LANES
 
     def __init__(self, repository, run_id, collector, *, runtime: Path):
         self.repository, self.run_id, self.collector = repository, run_id, collector
         self.run = repository.get_run(run_id)
         if self.run is None:
             raise KeyError("Unknown research run")
+        self.planned, self.reason = collection_plan(json.loads(self.run["scope_json"]))
         self.artifacts = FileSystemArtifactStore(runtime / "artifacts")
         self.index = ResearchIndex(
             repository.database,
@@ -45,17 +50,29 @@ class ResearchPipeline:
     def __call__(self, step):
         {"collect": self.collect, "analyze": self.analyze, "report": self.report}[step]()
 
-    def collect(self):
-        from financial_ai.data.documents import document_text
-        from financial_ai.observability import observe
+    def _fetch(self, lane):
         from financial_ai.quotas import current_quotas
 
-        prior = {r["lane"]: r for r in self.repository.snapshots(self.run_id)}
-        for lane in self.lanes:
+        current_quotas().charge("calls")
+        return CollectedLane.model_validate(self.collector.collect(lane, self.run))
+
+    def collect(self):
+        # Always join in-flight work before releasing the job lease.
+        with ExitStack() as stack:
+            self._collect(stack)
+
+    def _collect(self, stack):
+        from financial_ai.data.documents import document_text
+        from financial_ai.observability import observe
+
+        prior = {
+            r["lane"] for r in self.repository.snapshots(self.run_id) if r["status"] == "completed"
+        }
+        pending = [lane for lane in self.planned if lane not in prior]
+        news = None
+        for lane in pending:
             if self.repository.get_run(self.run_id)["status"] == "cancelled":
                 return
-            if prior.get(lane) and prior[lane]["status"] == "completed":
-                continue
             if self.run["asset_type"] == "etf" and lane in {"filings", "statements"}:
                 self.repository.upsert_snapshot(
                     self.run_id,
@@ -69,10 +86,24 @@ class ResearchPipeline:
                     },
                 )
                 continue
+            if (
+                lane in {"filings", "statements"}
+                and news is None
+                and "news" in pending
+                and getattr(self.collector, "parallel_news", False)
+            ):
+                pool = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+                news = pool.submit(copy_context().run, self._fetch, "news")
             try:
                 with observe("node", lane):
-                    current_quotas().charge("calls")
-                    source = CollectedLane.model_validate(self.collector.collect(lane, self.run))
+                    source = (
+                        news.result() if lane == "news" and news is not None else self._fetch(lane)
+                    )
+                    if (
+                        news is not None
+                        and self.repository.get_run(self.run_id)["status"] == "cancelled"
+                    ):
+                        return
                     check_timestamps_and_prices(lane, source, self.run)
                     if max(source.published_at, source.retrieved_at) > datetime.now(UTC):
                         raise ValueError("Future source timestamp")
@@ -147,6 +178,8 @@ class ResearchPipeline:
                     }
                     self.repository.upsert_snapshot(self.run_id, lane, "completed", payload)
             except Exception as error:
+                if self.repository.get_run(self.run_id)["status"] == "cancelled":
+                    return
                 self.repository.upsert_snapshot(
                     self.run_id, lane, "failed", None, failure_reason(error)
                 )
@@ -378,6 +411,8 @@ class ResearchPipeline:
                 "composer": "verified-pipeline-v2",
                 "llm": "disabled",
                 "research_mode": mode,
+                "collection_lanes": ", ".join(self.planned),
+                "routing_reason": self.reason,
             },
         )
         composer.persist(report, self.repository)
