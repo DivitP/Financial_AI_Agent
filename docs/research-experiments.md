@@ -595,3 +595,177 @@ line coverage, 76.28% branch coverage, lint, formatting, type checks and
 production build. Six PostgreSQL/Redis integration tests and one optional
 Chroma test skipped. Browser release checks and real providers were outside
 this run. The original Git tag and frozen v1 benchmark files remain intact.
+
+## Milestone 5 • 2026-12-30 • Inference and evidence context
+
+### M5.1 • How much of the prompt is necessary?
+
+M4 (`a48e88f`) serialized complete index records for up to eight passages.
+That repeatedly sent run IDs, URLs, hashes and citation fields that the
+server already resolves. A passage count also leaves request size variable.
+We tested whether removing redundant metadata could preserve evidence while
+lowering input work. Captured the actual M4 system and user messages after
+development indexing and retrieval, before any generation. The capture hook
+interrupts dispatch and supplies no answers. Scoring keys remain outside
+the messages. Verified the same instruction, ordered IDs and full text
+during projection. No scoring changes or held-out execution.
+
+Mean Qwen ChatML input tokens, including turn markers. The last column
+shows paired savings for the retained projection with 95% percentile
+intervals from 1,000 packet bootstrap draws (seed 1729).
+
+| Development set | Cases / packets | M4 | Projected | Also shorten IDs | Saved with projection |
+|---|---:|---:|---:|---:|---:|
+| Synthetic | 120 / 12 | 1722.08 | 688.74 | 470.18 | 1033.33 [1021.56, 1044.60] |
+| FinQA | 30 / 20 | 2152.20 | 958.53 | 705.37 | 1193.67 [1075.78, 1300.38] |
+| TAT-QA paragraphs | 30 / 30 | 1847.97 | 913.83 | 718.33 | 934.13 [852.87, 1007.17] |
+| FinanceBench enriched | 30 / 6 | 3344.03 | 1809.57 | 1485.10 | 1534.47 [1407.50, 1742.19] |
+
+Retained compact JSON with the ticker once, local source labels, full chunk
+IDs, kind, section, dates, period and text. This still changes model-visible
+information, including URL cues. We cannot assume equivalent answers.
+The 12 KiB content guard would have blocked one original prompt (maximum
+13,850 bytes) and blocked zero projected prompts (maximum 10,911).
+It abstains before model charging instead of dropping potentially material
+evidence. Bytes bound the payload content independently of tokenizer.
+Templates, output and any schema need separate headroom.
+
+### M5.2 • Can a small CPU model return usable citations?
+
+Ran Qwen2.5-0.5B-Instruct Q4_K_M through llama.cpp locally, four CPU
+threads, zero GPU layers, 8192 context, greedy decoding, seed 1729.
+Each experiment used six synthetic development questions (indices
+0, 2, 6, 10, 15, 27) and the first two of each public set. One warmup,
+alternating arm order by case, reversed on repeat, reset between calls.
+Five comparisons × two arms × twelve cases × two passes = 240 measured
+generations. Repeats measure timing variability and duplicate observations.
+Only 12 unique questions were sampled. Each arm had the same 192-token
+output ceiling for CPU feasibility, below the application's 1,500.
+Truncation can invalidate otherwise useful answers. No paid inference or
+external model service. Hardware and electricity costs were not estimated.
+
+We counted a cited generation only when every span passed draft parsing,
+ID lookup and exact substring verification. Hits count distinct cited
+evidence records matching the question's reference set per generation.
+This does not verify interpretation, numerical answers or reasoning.
+These are development probes on indexed packets, outside official benchmark
+leaderboards. Timing covers local completion including grammar construction,
+excluding retrieval and tokenization. Runs shared a development machine,
+including some concurrent checks during the last two comparisons.
+
+| Experiment and arm | Mean in / out tokens | Median ms (pass 1 / 2) | Calls/s | At ceiling / 24 | Cited or selected / 24 |
+|---|---:|---:|---:|---:|---:|
+| Short IDs • M4 | 2061 / 47 | 2571 / 2631 | 0.32 | 0 | 0 |
+| Short IDs • projection + aliases | 616 / 98 | 1510 / 1632 | 0.68 | 4 | 0 |
+| Quote grammar • M4 | 2061 / 109 | 3947 / 4275 | 0.20 | 4 | 6 |
+| Quote grammar • projection + aliases | 616 / 54 | 1383 / 1432 | 0.59 | 2 | 0 |
+| ID selection • unconstrained | 600 / 16 | 544 / 547 | 1.39 | 0 | 20 |
+| ID selection • grammar | 600 / 8 | 679 / 647 | 1.37 | 0 | 24 |
+| Full IDs projected • ordinary | 867 / 98 | 1918 / 2663 | 0.45 | 10 | 0 |
+| Full IDs projected • grammar | 867 / 180 | 4460 / 4856 | 0.21 | 18 | 2 |
+| Direct • M4 | 2061 / 47 | 3918 / 3513 | 0.24 | 0 | 0 |
+| Direct • retained projection | 867 / 98 | 2872 / 2065 | 0.39 | 10 | 0 |
+
+The direct comparison saved a mean 1,640 ms per attempt (paired 95%
+interval 161–3,182 ms, eight source/packet clusters with both repeats
+kept together, same bootstrap as M5.1). Both arms failed validation
+on all 12 synthetic and 12 public generations. Output tokens increased
+and more responses exhausted the experimental ceiling. Retain the
+measured input reduction and size guard. There is no evidence here for
+a faster **valid** answer or for deploying this model as a default.
+A matched run with a more capable model and the application's full
+output allowance remains an open validation step.
+
+Rates are serial calls per second including rejects. The first two
+comparisons change both metadata and chunk IDs. The last isolates projection
+with the original chunk IDs. Compare timing within pairs. The output length
+changes with the model response, so elapsed time includes that effect.
+
+* **Reject short IDs.** The savings were larger but the grammar comparison
+  lost all six valid synthetic outputs (four of six citations relevant).
+  Neither grammar arm in that pair produced a valid public answer.
+* **Reject forcing the schema.** With the projected prompt it raised accepted
+  outputs from zero to two. Both were the same TAT-QA case, each citing one
+  relevant and one unrelated record. All synthetic, FinQA and FinanceBench
+  attempts failed. Median time increased from 2,294 to 4,512 ms and
+  18/24 hit the output ceiling. Keep independent exact-quote validation.
+* **Reject ID-only generation.** A shorter contract let the server resolve
+  whole passages, but both variants selected evidence on all four repeated
+  unanswerable trials. Synthetic reference hits were 6/20 cited records for
+  each. Unconstrained versus constrained hits were FinQA 0/4 versus 0/4,
+  TAT-QA 2/2 versus 2/4 and FinanceBench 0/2 versus 2/4. Structural
+  compliance obscured weak evidence selection. No claims were generated
+  by this diagnostic.
+
+### M5.3 • Application integration and accounting
+
+FastAPI applies the guard before dispatch and returns measured message
+bytes, passage count, configured model and provider usage metadata on
+valid turns. React displays those fields in history. Missing token counts
+remain unknown. The locked langchain-ollama 0.3.10 forwarded the old
+top-level num_predict argument to ollama 0.6.2, whose AsyncClient.chat
+signature rejected it. Binding the request with temperature and num_predict
+inside options succeeded. Retain this correction. No Ollama server or
+Groq call was exercised. Injected clients verify request shape, history,
+provenance, missing usage, UTF-8 boundary and quota behavior only.
+Rejected generations can still consume resources without a history entry.
+
+### Reproduction
+
+Use Python 3.12.13, the v1 development inputs already prepared as above,
+and an isolated CPU runtime. The optional install and download require
+network access. No application dependency or lockfile change. The runner
+checks the model SHA-256 before loading. Keep captures, weights and output
+local. The benchmark runner imports the current prompt builder, while
+capture imports M4 application code and the unchanged v1 data loader.
+
+```sh
+root=$PWD
+work=$(mktemp -d)
+mkdir "$work/base"
+git archive a48e88f src settings.py | tar -x -C "$work/base"
+(cd "$work/base" && env -i HOME="$HOME" PATH="$PATH" \
+  PYTHONPATH="$work/base/src:$work/base:$root" \
+  PROVIDER_RATE_LIMIT_PER_MINUTE=10000 RUN_MODEL_BUDGET=100 \
+  "$root/.venv/bin/python" -m benchmarks.capture_qa > "$work/base.jsonl")
+CMAKE_ARGS="-DGGML_METAL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF" \
+  CMAKE_BUILD_PARALLEL_LEVEL=4 uv pip install --python .venv/bin/python \
+  --target "$work/cpu" --no-deps llama-cpp-python==0.3.16 diskcache==5.6.3
+curl -fL -o "$work/model.gguf" \
+  https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf
+for mode in default structured selection metadata projection; do
+  set --
+  if [ "$mode" != default ]; then set -- "--$mode"; fi
+  env -i HOME="$HOME" PATH="$PATH" PYTHONPATH="$work/cpu:$root/src:$root" \
+    "$root/.venv/bin/python" -m benchmarks.inference_ablation \
+    "$work/model.gguf" "$work/base.jsonl" "$@" > "$work/$mode.jsonl"
+done
+.venv/bin/python -m benchmarks.compare_development
+make check
+```
+
+Each JSONL begins with 210 token and byte measurements followed by 48
+generation records. For the input intervals use
+`benchmarks.research.scoring.estimate` on (group, original tokens minus
+metadata tokens) per source. For completion rates divide 1,000 by mean
+elapsed milliseconds per arm.
+
+### M5.4 • Regression gate
+
+Three paired offline replays against the original tag used the final
+application source (digest checked) and matching dependencies. All
+174 scored development rankings and all four sets of retrieval metrics
+matched M4 in every replay. No model was configured for these regressions.
+All 120 synthetic Q&A requests per pass reported disabled. In each pass all
+21 healthy candidate workflow runs completed with full section coverage
+and 8/8 metric matches. All six injected timeouts failed explicitly and
+five retained a partial report. There was one distinct candidate brief per
+pass versus 20, 21 and 21 on the original. No speed claim from these
+concurrent regression runs.
+
+`make check` passed with 479 Python tests, 42 React tests, 90.48% replacement
+line coverage and 76.56% branch coverage, including lint, formatting, type
+checks and the production build. Six PostgreSQL/Redis and one Chroma test
+skipped. No browser release validation, live financial providers, hosted
+models or held-out scoring. The baseline tag and v1 benchmark files are
+unchanged.
