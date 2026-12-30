@@ -769,3 +769,50 @@ checks and the production build. Six PostgreSQL/Redis and one Chroma test
 skipped. No browser release validation, live financial providers, hosted
 models or held-out scoring. The baseline tag and v1 benchmark files are
 unchanged.
+
+## Milestone 6 • 2026-12-30 • Locked evaluation and release decision
+
+### M6.1 • Transfer beyond development
+
+**Problem and hypothesis.** The development ranking comparisons all used
+the same small sample. Would the observed default recall gains and faster
+scope filtering transfer to untouched questions?
+
+**Change and method.** No application changes. Lock candidate `2215a9b`
+and reference `7c0f3e0`, verify v1 at `dde0531`, then call its original
+indexing, retrieval, API, scoring, worker and SEC controls from a separate
+runner. One fresh process per revision, original first. Keep raw outcomes
+under ignored `data/runtime/research/final-v1/`. Use paired packet
+bootstrap intervals. The one-shot command took 23.87 seconds. Inspection
+of saved rows confirmed identical pair membership and reproduced the
+stored summary after tightening the row-count assertion.
+
+**Outcome and decision.** See the [complete comparison](research-results.md#reserved-evaluation).
+Synthetic recall fell 3.125 percentage points despite a 4.86-point MRR
+gain. Public recall changed by −1.67 points on FinQA, zero on TAT-QA and
++2.50 points on FinanceBench. All public recall intervals include zero.
+Median search latency fell in all four samples. Warm full-workflow latency
+increased from 87.68 to 92.97 ms. Both disabled arms achieved 0/48 numeric
+answers and 9/32 abstentions. SEC probe agreement rose from 4/10 to 10/10.
+Reject promotion and any claim of general retrieval improvement. Preserve
+the candidate for audit and do not optimize on these results.
+
+### M6.2 • Forecast controls and regression gate
+
+**Problem and hypothesis.** The pipeline fixture worker cannot demonstrate
+a forecasting advantage. Could simple drift or a line fitted to earlier
+closes consistently outperform persistence on the authored controls?
+
+**Method and outcome.** Use the existing three-session chronological
+split on all seven valid price sequences. No new product path. Mean MAE
+was 3.429 for persistence, 3.442 for drift and 2.721 for linear trend.
+Terminal direction agreement was 2/7, 6/7 and 5/7 respectively. Do not
+select a production predictor from these synthetic sequences. The separate
+nine-case fixture run had zero unexpected failures. Real weights were
+not exercised.
+
+`make check` took 48.41 seconds. 481 Python and 42 React tests passed
+with replacement line/branch coverage of 90.48%/76.56%. Seven optional
+integration tests skipped. Formatting, lint, types and production build
+passed. The separate forecast suite passed two tests and skipped the
+real-weight test. See [reproduction and limitations](research-results.md#reproduce-and-inspect).

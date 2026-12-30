@@ -12,10 +12,16 @@ financial accuracy or investment performance.
 
 ## Research evaluation
 
+Read the [final technical report](docs/research-results.md) for the locked
+comparison, limitations, reproduction steps and résumé bullets. The candidate
+remains a development build. The held-out synthetic retrieval test found a
+recall regression despite better first-hit ranking. Model-disabled Q&A
+returned no numeric answers.
+
 The [frozen baseline protocol](docs/research-evaluation.md) reproduces the
 original worker and retrieval measurements from Git in a temporary directory.
 The [experiment log](docs/research-experiments.md) separates synthetic tests,
-public financial retrieval samples and unavailable model evaluations.
+public financial retrieval samples and local CPU model experiments.
 
 In new reports, open **Report section → fundamentals → Filing inputs** to
 inspect the exact values, periods, filing dates and accessions behind a metric.
@@ -147,15 +153,22 @@ flowchart TD
     REDIS --> WORKER[Redis worker]
     LOCAL --> PIPE[Explicit research handler]
     WORKER --> PIPE
-    PIPE --> PROVIDERS[Provider boundaries and bounded HTTP]
-    PROVIDERS --> EVIDENCE[Relational evidence and raw artifacts]
-    EVIDENCE --> ANALYSIS[Deterministic analysis and extractive report]
-    ANALYSIS --> DB
-    EVIDENCE --> INDEX[Isolated SQLite FTS index]
-    INDEX --> QA[Citation-enforced Q&A]
-    QA --> MODEL[Optional Groq / local model]
+    PIPE --> PLAN[Pinned research scope with full fallback]
+    PLAN --> PROVIDERS[Quota-limited collection with independent news and SEC overlap]
+    PROVIDERS --> EVIDENCE[Normalized records and raw artifacts]
+    EVIDENCE --> ANALYSIS[Deterministic financial and technical calculations]
+    ANALYSIS --> VERIFY[Recompute claims and verify evidence before publication]
+    VERIFY --> DB
+    EVIDENCE --> INDEX[SQLite FTS restricted by run and time]
+    INDEX --> RANK[BM25 and term coverage]
+    INDEX -.-> LSA[Optional local LSA and reciprocal rank fusion]
+    LSA -.-> RANK
+    RANK --> PASSAGES[Source passages without generation]
+    PASSAGES --> API
+    RANK --> LIMIT[Full passages with prompt byte limit]
+    LIMIT --> MODEL[Optional local or hosted chat]
+    MODEL --> QA[Check exact quotes and IDs against server records]
     QA --> API
-    VECTOR[Optional Chroma and local embeddings] -.-> QA
     KRONOS[Optional Kronos: complete inputs required] -.-> DB
 ```
 
