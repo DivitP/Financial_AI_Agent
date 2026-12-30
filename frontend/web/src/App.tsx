@@ -123,6 +123,19 @@ function ResearchForm() {
               Enter a valid ticker symbol.
             </p>
           )}
+          <label htmlFor="focus">Research question (optional)</label>
+          <input
+            id="focus"
+            value={form.research_question ?? ""}
+            maxLength={1000}
+            onChange={(e) => setForm({ ...form, research_question: e.target.value })}
+            aria-describedby="focus-help"
+            placeholder="Compare revenue and recent news"
+          />
+          <small id="focus-help">
+            Choose sources with a short question about price, trends, financials or news. Blank or
+            unclear questions get full coverage. Use research chat for answers.
+          </small>
           <div className="form-grid">
             <label>
               Investment horizon
@@ -264,7 +277,12 @@ function ResearchDashboard() {
           </div>
           <Status status={run.data.status} />
         </header>
-        <Progress snapshots={snapshots.data ?? []} status={run.data.status} />
+        <Progress
+          snapshots={snapshots.data ?? []}
+          status={run.data.status}
+          lanes={run.data.collection_lanes}
+          reason={run.data.routing_reason}
+        />
         <SyntheticNotice snapshots={snapshots.data ?? []} />
         <PriceHistory snapshots={snapshots.data ?? []} />
         <p>
@@ -293,6 +311,7 @@ function ResearchDashboard() {
         {["completed", "failed"].includes(run.data.status) && (
           <Overview
             snapshots={snapshots.data ?? []}
+            lanes={run.data.collection_lanes}
             ticker={run.data.ticker}
             assetType={run.data.asset_type ?? "equity"}
             report={report.data}
@@ -304,18 +323,34 @@ function ResearchDashboard() {
   );
 }
 
-function Progress({ snapshots, status }: { snapshots: ResearchSnapshot[]; status: string }) {
-  const lanes = ["instrument", "quote", "ohlcv", "filings", "statements"];
+function Progress({
+  snapshots,
+  status,
+  lanes = ["instrument", "quote", "ohlcv", "filings", "statements"],
+  reason,
+}: {
+  snapshots: ResearchSnapshot[];
+  status: string;
+  lanes?: string[];
+  reason?: string;
+}) {
   return (
     <section aria-labelledby="progress-heading" className="card">
       <h2 id="progress-heading">Collection progress</h2>
+      {reason && <p>{reason}</p>}
       <ol className="lanes">
         {lanes.map((lane) => {
           const item = snapshots.find((snapshot) => snapshot.lane === lane);
           return (
             <li key={lane}>
               <span>{lane}</span>
-              <Status status={item?.status ?? (status === "cancelled" ? "cancelled" : "pending")} />
+              {item?.payload?.status === "not_applicable" ? (
+                <span>Not applicable</span>
+              ) : (
+                <Status
+                  status={item?.status ?? (status === "cancelled" ? "cancelled" : "pending")}
+                />
+              )}
               {item?.error_message && <span className="field-error">{item.error_message}</span>}
             </li>
           );
@@ -326,6 +361,7 @@ function Progress({ snapshots, status }: { snapshots: ResearchSnapshot[]; status
 }
 
 function Overview({
+  lanes,
   snapshots,
   ticker,
   assetType,
@@ -334,6 +370,7 @@ function Overview({
   snapshots: ResearchSnapshot[];
   ticker: string;
   assetType: "equity" | "etf";
+  lanes?: string[];
   report?: ResearchReport;
 }) {
   const [evidence, setEvidence] = useState<ResearchSnapshot | null>(null);
@@ -347,6 +384,7 @@ function Overview({
   const qualityData = snapshots.find((item) => item.lane === "quality")?.payload ?? null;
   const technicalData = snapshots.find((item) => item.lane === "technical")?.payload ?? null;
   const isEtf = assetType === "etf";
+  const financial = !lanes || lanes.includes("statements");
   return (
     <>
       <section className="dashboard-grid" aria-label="Research overview">
@@ -371,29 +409,31 @@ function Overview({
         {isEtf ? (
           <ETFPanel data={etfData} />
         ) : (
-          <>
-            <InfoCard
-              title="Financial trends"
-              value={summary(snapshots, "statements")}
-              detail="Reported figures retain filing periods and units."
-            />
-            <InfoCard
-              title="Latest filings"
-              value={summary(snapshots, "filings")}
-              detail="Source links are retained with the evidence."
-            />
-          </>
+          financial && (
+            <>
+              <InfoCard
+                title="Financial trends"
+                value={summary(snapshots, "statements")}
+                detail="Reported figures retain filing periods and units."
+              />
+              <InfoCard
+                title="Latest filings"
+                value={summary(snapshots, "filings")}
+                detail="Source links are retained with the evidence."
+              />
+            </>
+          )
         )}
       </section>
       {report && <ReportPanel report={report} />}
-      {!isEtf && (
+      {!isEtf && financial && (
         <>
           <EarningsPanel earnings={earningsData} guidance={guidanceData} analysts={analystData} />
           <PeerPanel data={peerData} />
         </>
       )}
-      <QualityPanel data={qualityData} />
-      <TechnicalPanel data={technicalData} />
+      {financial && <QualityPanel data={qualityData} />}
+      {(!lanes || lanes.includes("ohlcv")) && <TechnicalPanel data={technicalData} />}
       <section className="card">
         <h2>Evidence</h2>
         <p className="muted">

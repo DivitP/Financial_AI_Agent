@@ -126,3 +126,53 @@ report already used by Flask. Indicator labels describe conditions. The CLI
 withholds experimental projections and in-sample confidence, and no longer
 uses provider homepages as fundamental citations. The unverified legacy
 executor functions remain available for compatibility and controlled research.
+
+## Question-directed collection
+
+Both POST endpoints (`/api/v1/research-runs` and `/api/v1/research-jobs`)
+accept an optional `research_question` up to 1,000 characters. The React start
+form exposes it separately from the thesis. For example, try the following
+with the [synthetic worker](synthetic-research.md).
+
+```json
+{"ticker":"AAPL","research_question":"Compare revenue and recent news"}
+```
+
+The question selects evidence for a report. Ask for an answer separately
+in Research chat. The router uses explicit terms and short phrases. It
+combines recognized topics and falls back to full collection on unknown
+words. The defaults for older clients and existing runs remain unchanged.
+
+| Request | Work after identity and quote |
+|---|---|
+| Latest price | None |
+| Price trend and momentum | Closing prices, technical calculation and chart |
+| Annual revenue and gross margin | Filing metadata, statements and fundamental calculations |
+| Latest headlines | Approved news feed |
+| Revenue and news | Both financial and news paths |
+| Blank or unclear | All applicable paths |
+
+The worker skips corporate filings and statements for resolved ETFs.
+Requesting Kronos retains the price-history input even for a narrow scope.
+This does not enable forecast execution. A fiscal year in a question can
+select financial sources, but it does not filter their dates. Use the
+[Q&A filters](qa.md) to constrain passage dates. Focused runs supply less
+evidence for later chat. Start a full run for broader follow-ups.
+
+Both submission paths save the selected source names and reason in
+`scope_json` without persisting the routing question. GET on a run exposes
+`collection_lanes` and `routing_reason`. The progress panel uses these
+fields, and each report version records its plan in model configuration.
+A plan describes intended work. Check snapshots for actual availability,
+failures and inapplicable sources.
+
+The worker resolves the instrument before dependent requests. When SEC
+and configured RSS sources are both pending, one helper thread fetches
+news while the worker processes SEC metadata and then company facts.
+The feed inherits the job budget and trace context. The main worker owns
+evidence, index and snapshot publication in the original order. Provider
+spans include network time. The news node span in parallel mode covers
+the remaining wait and publication. In-flight calls drain before job
+release, so cancellation can wait for a provider timeout. Retries skip
+completed lanes. Custom collectors stay serial unless they explicitly
+declare `parallel_news = True` and support concurrent feed and SEC access.

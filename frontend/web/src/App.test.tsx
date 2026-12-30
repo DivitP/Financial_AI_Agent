@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,6 +68,34 @@ describe("research workspace", () => {
         expect.objectContaining({ method: "POST" }),
       ),
     );
+  });
+  it("submits a routing question and shows only planned sources", async () => {
+    fetchMock.mockImplementation((path: string) =>
+      Promise.resolve({
+        ok: true,
+        json: async () =>
+          path.endsWith("/snapshot") || path.endsWith("/qa")
+            ? []
+            : {
+                id: "focused",
+                ticker: "AAPL",
+                status: "pending",
+                collection_lanes: ["instrument", "quote"],
+                routing_reason: "Question-directed research",
+              },
+      }),
+    );
+    renderApp();
+    fireEvent.change(screen.getByLabelText(/ticker or etf/i), { target: { value: "AAPL" } });
+    fireEvent.change(screen.getByLabelText(/research question/i), {
+      target: { value: "Latest price?" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /start research/i }));
+    expect(await screen.findByText("Question-directed research")).toBeVisible();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).research_question).toBe("Latest price?");
+    const progress = within(screen.getByRole("region", { name: "Collection progress" }));
+    expect(progress.getByText("quote")).toBeVisible();
+    expect(progress.queryByText("statements")).toBeNull();
   });
   it("renders a completed evidence-first snapshot without an LLM", async () => {
     fetchMock.mockImplementation((path: string) =>

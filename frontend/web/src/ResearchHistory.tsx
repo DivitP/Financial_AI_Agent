@@ -200,6 +200,9 @@ export function SavedRunPage() {
               </nav>
               <section className="card">
                 <h2>Decision brief</h2>
+                {data.report.model_configuration?.collection_lanes && (
+                  <p>Planned sources · {data.report.model_configuration.collection_lanes}</p>
+                )}
                 <p>Original as-of: {data.report.as_of}</p>
                 <ul>
                   {data.report.decision_brief.map((text, i) => (

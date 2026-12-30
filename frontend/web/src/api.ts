@@ -2,6 +2,8 @@ export type RunStatus = "pending" | "running" | "completed" | "failed" | "cancel
 export type LaneStatus = "completed" | "failed";
 
 export interface ResearchRun {
+  collection_lanes?: string[];
+  routing_reason?: string;
   id: string;
   status: RunStatus;
   ticker: string;
@@ -45,6 +47,7 @@ export interface ResearchReport {
   evidence_links: Record<string, string>;
 }
 export interface ResearchRequest {
+  research_question?: string;
   ticker: string;
   investment_horizon?: string;
   risk_lens?: string;
