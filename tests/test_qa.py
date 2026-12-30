@@ -151,3 +151,82 @@ def test_statement_projection_and_search_through_worker(tmp_path):
         run, "statements", "completed", {"evidence_id": str(uuid4())}
     )
     assert "insufficient_evidence" in client.post(path, json=query).text
+
+
+def test_prompt_compaction_preserves_provenance_and_records_measured_usage(tmp_path):
+    from types import SimpleNamespace
+    from financial_ai.llm.providers import OllamaChatProvider
+
+    app, client, run, chunk = setup(tmp_path)
+
+    class Client:
+        async def ainvoke(self, messages, **options):
+            assert options["options"] == {"num_predict": 1500, "temperature": 0}
+            body = json.loads(messages[-1][1])
+            row = body["context"][0]
+            assert row["id"] == chunk["id"] and body["ticker"] == "AAPL"
+            for field in ("period", "section", "kind", "published_at", "retrieved_at", "text"):
+                assert row[field] == chunk[field]
+            assert (
+                not {"run_id", "source_hash", "content_hash", "evidence_id", "source_url"}
+                & row.keys()
+            )
+            return SimpleNamespace(
+                content=json.dumps({"spans": [{"chunk_id": row["id"], "quote": row["text"]}]}),
+                usage_metadata={"input_tokens": 201, "output_tokens": 45, "other": "private"},
+            )
+
+    app.state.qa.provider = OllamaChatProvider("local-test", "http://localhost", Client())
+    path = f"/api/v1/research-runs/{run}/qa"
+    response = client.post(path, json={"question": "Revenue?"})
+    assert response.status_code == 200
+    answer = client.get(path).json()[-1]["answer"]
+    assert answer["inference"]["input_tokens"] == 201 and answer["inference"]["output_tokens"] == 45
+    assert answer["inference"]["passages"] == 1 and "private" not in response.text
+    citation = answer["claims"][0]["citation"]
+    assert (
+        citation["evidence_id"] == chunk["evidence_id"] and citation["url"] == chunk["source_url"]
+    )
+
+
+def test_prompt_budget_counts_utf8_without_truncation_or_charging(tmp_path):
+    from financial_ai.retrieval.context import prepare_prompt
+
+    app, client, run, chunk = setup(tmp_path)
+    question = "Revenue " + "€" * 500
+    messages = prepare_prompt(question, [chunk])
+    size = sum(len(m.content.encode()) for m in messages)
+    assert size > sum(len(m.content) for m in messages)
+    app.state.qa.max_prompt_bytes = size - 1
+    app.state.qa.provider = Model({"spans": []})
+    path = f"/api/v1/research-runs/{run}/qa"
+    response = client.post(path, json={"question": question})
+    assert "context_limit" in response.text and "event: claim" not in response.text
+    with app.state.database.connect() as db:
+        assert (
+            db.execute(
+                "SELECT used FROM quota_usage WHERE scope=? AND resource='models'", (f"run:{run}",)
+            ).fetchone()
+            is None
+        )
+    assert (
+        "event: claim" in client.post(path, json={"question": question, "passages_only": True}).text
+    )
+    app.state.qa.max_prompt_bytes = size
+    assert client.post(path, json={"question": question}).status_code == 200
+    data = client.get(path).json()[-1]["answer"]
+    assert data["inference"]["prompt_bytes"] == size
+    assert data["inference"]["input_tokens"] is None
+
+
+def test_source_aliases_preserve_distinct_vintages(tmp_path):
+    from financial_ai.retrieval.context import prepare_prompt
+
+    _, _, _, chunk = setup(tmp_path)
+    rows = [chunk, dict(chunk, id="next"), dict(chunk, id="revision", evidence_id=str(uuid4()))]
+    messages = prepare_prompt("Revenue?", rows)
+    assert [item["source"] for item in json.loads(messages[1].content)["context"]] == [
+        "S1",
+        "S1",
+        "S2",
+    ]

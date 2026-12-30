@@ -20,6 +20,8 @@ class ChatResponse(BaseModel):
     content: str
     provider: str
     model: str
+    input_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
 
 
 class ChatProvider(Protocol):

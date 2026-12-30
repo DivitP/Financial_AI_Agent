@@ -119,6 +119,7 @@ class Settings(BaseSettings):
     max_running_jobs: int = Field(default=2, ge=1, le=20)
     run_call_budget: int = Field(default=60, ge=1, le=1000)
     run_article_budget: int = Field(default=20, ge=0, le=200)
+    qa_max_prompt_bytes: int = Field(default=12288, ge=1024, le=65536)
     run_model_budget: int = Field(default=8, ge=0, le=100)
     provider_concurrency: int = Field(default=2, ge=1, le=20)
     max_retry_delay_seconds: float = Field(default=10, ge=0, le=60)

@@ -50,3 +50,26 @@ History is displayed but never treated as factual context for later questions.
 Follow-ups should name their subject. Exact-quote checks establish provenance, not
 semantic relevance or truth of a source. Retrieved documents remain untrusted.
 No new keys or dependencies are required. Offline tests inject a fixture model.
+
+## Prompt limits and usage
+
+Q&A sends the ticker once and gives each source record a label local to that
+question. The model still sees the full selected passages in rank order,
+their chunk IDs, kind, section, period and publication/retrieval times.
+The server retains the original evidence IDs, hashes and citation URLs.
+The application checks returned
+quotes and IDs independently of the model.
+
+`QA_MAX_PROMPT_BYTES` defaults to 12,288 (range 1,024–65,536). It limits the
+combined UTF-8 content of the system and user messages. Provider templates,
+schema and output are additional. Allow room for those and up to 1,500
+generated tokens in the model context window. If a prompt exceeds the limit,
+the API returns `context_limit` before model dispatch or model quota use.
+Narrow the period or source, or choose passage search. No passage is cut to fit.
+
+Open **Model usage** on a saved model turn for the configured provider/model,
+passage count, prompt bytes and provider-reported token counts. Unavailable
+counts appear as **unreported**. History omits rejected and failed generations,
+which may still consume tokens. These figures cannot serve as a billing ledger.
+See [the development experiments](research-experiments.md) for the small
+local model's high rejection rate.

@@ -64,3 +64,28 @@ async def test_prompt_response_is_rejected_after_bounded_retries() -> None:
         await StructuredPromptExecutor(provider).execute(
             "research_brief", {"evidence": "evidence-annual-report"}
         )
+
+
+@pytest.mark.anyio
+async def test_chat_usage_and_budget_options():
+    from types import SimpleNamespace
+    from financial_ai.llm.providers import OllamaChatProvider, GroqChatProvider
+
+    class Client:
+        async def ainvoke(self, messages, **kwargs):
+            self.options = kwargs
+            return SimpleNamespace(
+                content="ok", usage_metadata={"input_tokens": -1, "output_tokens": 0}
+            )
+
+    client = Client()
+    messages = [ChatMessage(role="user", content="test")]
+    result = await OllamaChatProvider("fixture", "http://localhost", client).complete(
+        messages, token_budget=91
+    )
+    assert client.options == {"options": {"num_predict": 91, "temperature": 0}}
+    assert result.input_tokens is None and result.output_tokens == 0
+    result = await GroqChatProvider("fixture", "fixture", client).complete(
+        messages, token_budget=42
+    )
+    assert client.options == {"max_tokens": 42} and result.input_tokens is None

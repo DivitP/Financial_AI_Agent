@@ -18,7 +18,19 @@ it("streams validated excerpts and opens their exact citation", async () => {
   const turn = {
     id: 1,
     question: "Revenue?",
-    answer: { status: "answered", message: "Source excerpts", claims: [claim] },
+    answer: {
+      status: "answered",
+      message: "Source excerpts",
+      claims: [claim],
+      inference: {
+        provider: "ollama",
+        model: "test",
+        input_tokens: 192,
+        output_tokens: null,
+        prompt_bytes: 740,
+        passages: 2,
+      },
+    },
   };
   const bytes = new TextEncoder().encode(
     `event: claim\ndata: ${JSON.stringify(claim)}\n\nevent: complete\ndata: ${JSON.stringify(turn)}\n\n`,
@@ -43,6 +55,8 @@ it("streams validated excerpts and opens their exact citation", async () => {
   fireEvent.change(screen.getByLabelText("Research question"), { target: { value: "Revenue?" } });
   fireEvent.click(screen.getByRole("button", { name: "Ask question" }));
   expect(await screen.findByText("Source excerpts")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Model usage"));
+  expect(screen.getByText("Input tokens 192 · Output tokens unreported")).toBeVisible();
   expect(screen.getByText("Revenue faces pressure.", { selector: "blockquote" })).toBeVisible();
   fireEvent.mouseEnter(screen.getByRole("button", { name: "Source: Risks" }));
   expect(await screen.findByRole("link", { name: "Open exact source" })).toHaveAttribute(

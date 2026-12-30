@@ -67,7 +67,7 @@ class GroqChatProvider:
             [(message.role, message.content) for message in messages],
             max_tokens=token_budget,
         )
-        return ChatResponse(content=_content(response), provider=self.provider, model=self.model)
+        return _response(response, self.provider, self.model)
 
 
 class OllamaChatProvider:
@@ -91,15 +91,25 @@ class OllamaChatProvider:
 
     @limited_model
     async def complete(self, messages: list[ChatMessage], *, token_budget: int) -> ChatResponse:
+        # LangChain forwards extra kwargs to AsyncClient.chat. Sampling settings
+        # belong in options, not at the top level of the Ollama request.
+        options = {"temperature": 0, "num_predict": token_budget}
         response = await self._chat_client().ainvoke(
             [(message.role, message.content) for message in messages],
-            num_predict=token_budget,
+            options=options,
         )
-        return ChatResponse(content=_content(response), provider=self.provider, model=self.model)
+        return _response(response, self.provider, self.model)
 
 
-def _content(response: Any) -> str:
+def _response(response: Any, provider: str, model: str) -> ChatResponse:
     content = getattr(response, "content", response)
     if not isinstance(content, str):
         raise LLMDisabledError("The configured chat provider returned non-text content.")
-    return content
+    usage = getattr(response, "usage_metadata", None)
+    counts = {}
+    if isinstance(usage, dict):
+        for name in ("input_tokens", "output_tokens"):
+            count = usage.get(name)
+            if type(count) is int and count >= 0:
+                counts[name] = count
+    return ChatResponse(content=content, provider=provider, model=model, **counts)

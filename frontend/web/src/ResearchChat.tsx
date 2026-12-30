@@ -22,6 +22,14 @@ type Turn = {
     claims: Claim[];
     as_of?: string;
     warnings?: string[];
+    inference?: {
+      provider: string;
+      model: string;
+      input_tokens: number | null;
+      output_tokens: number | null;
+      prompt_bytes: number;
+      passages: number;
+    };
     filters?: { kind?: string; period_end?: string; hybrid: boolean };
   };
 };
@@ -158,6 +166,22 @@ export function ResearchChat({ runId }: { runId: string }) {
             </small>
           )}
           <p>{turn.answer.message}</p>
+          {turn.answer.inference && (
+            <details>
+              <summary>Model usage</summary>
+              <p>
+                {turn.answer.inference.provider} · {turn.answer.inference.model}
+              </p>
+              <p>
+                {turn.answer.inference.passages} passages · {turn.answer.inference.prompt_bytes}{" "}
+                prompt bytes
+              </p>
+              <p>
+                Input tokens {turn.answer.inference.input_tokens ?? "unreported"} · Output tokens{" "}
+                {turn.answer.inference.output_tokens ?? "unreported"}
+              </p>
+            </details>
+          )}
           {turn.answer.warnings?.map((w) => (
             <p key={w}>{w}</p>
           ))}

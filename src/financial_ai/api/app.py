@@ -164,6 +164,7 @@ def create_app(database_path: Path | str | None = None) -> FastAPI:
             else database.path.with_suffix(".index.db"),
         ),
         create_chat_provider(get_settings()),
+        max_prompt_bytes=settings.qa_max_prompt_bytes,
     )
     app.add_middleware(CorrelationIdMiddleware)
     app.add_middleware(
