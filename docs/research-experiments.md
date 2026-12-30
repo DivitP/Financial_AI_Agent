@@ -251,3 +251,186 @@ tests passed. Lint, formatting, type checks and production build passed.
 Scaled services, Chroma, live providers, browser release tests and trained
 models were outside this run. The v1 benchmark files and Git baseline remain
 unchanged.
+
+## Milestone 3 • 2026-12-30 • Scoped retrieval and local hybrid search
+
+The reference remains `research-baseline-v1` (7c0f3e0). The immediate
+predecessor is 466f59f. The v1 cases, splits, labels and scoring code are
+unchanged. All ranking work below used development data only. These are
+offline evidence retrieval tasks. No paid services, neural embeddings,
+chat inference, GPU or live financial requests were used.
+
+### M3.1 • Search scaling and isolation
+
+**Problem and hypothesis.** Every query read and decoded the entire index,
+including other companies and future observations. Moving eligibility into
+SQLite should make query time depend more on eligible passages. Keep the
+same FTS index and scoring so eligibility can be tested independently.
+
+**Experiment.** Run the frozen `benchmarks.research.probes` module at
+466f59f and the candidate in separate temporary directories with the
+same interpreter, empty provider configuration and local source first on
+PYTHONPATH. Alternate AB, BA, AB in fresh processes. Each cell uses two
+warmups and 20 timed queries per process. One matching target stays fixed
+as other runs accumulate matching paragraphs. The probe fails if the target
+is lost or an unrelated result escapes. With one eligible row, reranking
+cannot affect this comparison.
+
+| Unrelated passages | Previous p50 ms by pair | Final p50 ms by pair | Final p95 range ms | Mean paired change ms (95% interval) |
+|---:|---|---|---|---|
+| 0 | .095, .100, .095 | .125, .121, .125 | .137–.140 | +.027 (+.021 to +.030) |
+| 1,000 | 3.140, 3.156, 3.128 | .144, .141, .143 | .155–.218 | −2.999 (−3.015 to −2.985) |
+| 10,000 | 38.138, 34.081, 33.962 | .247, .273, .250 | .261–.345 | −35.137 (−37.890 to −33.712) |
+
+**Failed approach.** Matching each eligible FTS row ID via IN scaled well
+across unrelated runs, but reopened postings repeatedly on multiword queries.
+With the compact reranker the first two paired synthetic search medians were
+1.096 and 1.098 ms against .476 and .516 ms originally. In a separate warm
+SQL-only diagnostic over the same 84 questions in three passes, one range
+scan reduced medians from .606–.613 to .069–.071 ms with identical ID lists.
+Keep the range scan. Reapply all predicates inside the bounds before LIMIT,
+including when another run's rows are interleaved. Recheck returned metadata
+including vector IDs. Backfill the new table transactionally on first open.
+
+**Limits.** The extra scope lookup costs about 27 microseconds on an otherwise
+empty index. At 10,000 unrelated matches serial throughput rose from 26–29
+to 3,460–4,013 searches/s. These are warm local SQLite measurements. The
+three-pair bootstrap intervals are descriptive. Sparse interleaving, very
+large individual runs, cold migration cost and concurrent load remain
+unquantified. FTS document frequencies are still global.
+
+### M3.2 • Which ranking changes help?
+
+**Problem and setup.** BM25 missed relevant evidence, particularly on
+FinanceBench. Test term coverage against latent semantic analysis (LSA),
+fusion and other one-variable changes. Use exactly the v1 admitted passages,
+timestamps, questions and relevance sets. Rank 12 passages unless varied,
+score the first three distinct evidence records and retain failed targets
+in denominators. There are 84 answerable invented questions and 30 each
+from FinQA, TAT-QA (paragraph subset) and FinanceBench (enriched packets).
+These local adaptations are not official leaderboard tasks.
+
+Each cell gives recall@3 / reciprocal rank@3. The left data column is
+synthetic. The remaining three use public financial documents.
+
+| Method | Synthetic | FinQA | TAT-QA | FinanceBench |
+|---|---|---|---|---|
+| BM25, 1,200 characters | .887 / .833 | .617 / .617 | .933 / .844 | .600 / .478 |
+| Depth 4 | .887 / .833 | .617 / .617 | .933 / .844 | .567 / .467 |
+| Depth 24 | .887 / .833 | .617 / .617 | .933 / .844 | .600 / .478 |
+| 600 characters | .887 / .833 | .617 / .617 | .933 / .844 | .600 / .511 |
+| 2,400 characters | .887 / .833 | .617 / .617 | .933 / .844 | .600 / .489 |
+| Split query, share 12 slots | .887 / .833 | .617 / .639 | .933 / .844 | .633 / .478 |
+| Suppress repeated passage text | .887 / .833 | .633 / .617 | .933 / .844 | .600 / .478 |
+| Dense LSA only | .857 / .788 | .500 / .472 | .967 / .778 | .750 / .567 |
+| BM25 + LSA via RRF | .923 / .839 | .583 / .533 | .933 / .806 | .683 / .517 |
+| RRF + term coverage | .905 / .817 | .667 / .622 | 1.000 / .889 | .667 / .556 |
+| **BM25 + term coverage** | **.905 / .841** | **.633 / .622** | **.967 / .894** | **.667 / .533** |
+
+**Uncertainty.** Paired differences for the default against BM25 use 1,000
+cluster bootstrap draws (seed 1729). The 95% recall change intervals were
+[.000, .036] synthetic, [.000, .063] FinQA, [.000, .100] TAT-QA and
+[.000, .138] FinanceBench, over 12, 20, 30 and 6 clusters respectively.
+All include zero. These exploratory comparisons informed selection and
+cannot establish generalization. Repeated deterministic rankings do not
+increase sample size.
+
+**Decision.** Keep 1,200 characters. Neither alternative improved recall.
+Retain exact retry deduplication. Suppressing identical text across documents
+could hide independent sources. Keep bounded chat decomposition and rerank
+12 per subquery before selecting four. The split experiment used an equal
+total candidate budget and does not directly measure that combined chat
+path. Preserve the eight-passage context ceiling. Term coverage counts
+distinct query terms after excluding common words and preserves the order
+between publication vintages. It improved all four point estimates. Reject
+the first scikit-learn tokenizer for default search because importing it on
+demand dragged first-pass synthetic throughput to 92–106 searches/s including
+startup. The default uses a local regex and a short common-word list.
+
+**Hybrid trade-off.** Fit TF-IDF plus truncated SVD per eligible packet
+without labels or queries. Use up to 32 dimensions and half the passage
+count, seed 1729, cosine and reciprocal rank fusion with constant 60.
+Dense-only retrieval lost FinQA recall. Fusion alone also hurt FinQA.
+Adding coverage recovered much of that loss and improved TAT-QA. It reduced
+synthetic MRR relative to the default. Keep hybrid opt-in for small scopes
+only, with fallback outside 2–512 passages. This limit bounds work and
+was not optimized. LSA is a corpus-derived linear projection. Pretrained
+sentence embeddings and persisted Chroma were unavailable in this environment.
+
+| Development set | Default warm p50 / p95 ms | Hybrid warm p50 / p95 ms |
+|---|---|---|
+| Synthetic | .276 / .355 | 1.311 / 1.388 |
+| FinQA | .515 / .744 | 2.013 / 2.409 |
+| TAT-QA | .352 / .511 | 1.485 / 1.954 |
+| FinanceBench | .862 / 1.390 | 4.920 / 5.959 |
+
+One warmup per method and question precedes three alternating measurements.
+Each repeat must reproduce every passage. Timing includes SVD fitting.
+To reproduce with the pinned public files described in research-evaluation.md,
+run from the repository root with the project environment installed.
+
+```sh
+root=$PWD
+work=$(mktemp -d)
+(cd "$work" && env -i PATH="$PATH" HOME="$HOME" PYTHONPATH="$root/src:$root" \
+  "$root/.venv/bin/python" -m benchmarks.retrieval_ablation)
+.venv/bin/python -m benchmarks.compare_development
+```
+
+### M3.3 • Reporting periods and availability
+
+**Problem and hypothesis.** The worker assigned the filing type to quotes
+and statements and indexed only the live collector's ten-fact summary.
+Index eligible normalized facts individually under the original evidence
+ID. Separate reporting date, filing publication and collection time. Expose
+filters and a model-free search action through the existing chat endpoint
+and React history.
+
+**Controlled fixture.** A synthetic worker test supplies an abbreviated
+excerpt without the requested compensation tag. The excerpt-only path
+has zero matching terms. The new search returns both 2024 accessions,
+including a revision, and excludes the future value, earlier period and
+unavailable snapshots. A cutoff after filing but before collection returns
+zero. These are deterministic integration checks. They do not measure
+real filing availability or answer quality. Retain the projections with
+explicit vintage labels. Existing indexes keep historical labels and need
+fresh collection for the new metadata.
+
+### M3.4 • Paired regression against the original implementation
+
+Run `paired-20261230T111603326229Z` alternated the untouched Git reference
+with the combined M2 and M3 source in three isolated process pairs using
+the same locked environment. Candidate source SHA-256 was
+`6973b292a3572d4e742f99b3a76561f40dee9ce2aaa7932da310a1f970ae10bc`.
+Local JSON lives under the ignored research runtime directory. The source
+digest was rechecked after measurement. All 96 precision, recall, MRR and
+nDCG estimates including intervals matched the corresponding isolated
+BM25 or default ablation arm across six processes and four sets.
+
+| Median latency range in ms | Original | Candidate |
+|---|---:|---:|
+| Synthetic retrieval | .495–.527 | .333–.357 |
+| FinQA retrieval | 1.999–2.086 | .576–.643 |
+| TAT-QA retrieval | .746–.818 | .408–.423 |
+| FinanceBench retrieval | 1.778–1.983 | .881–.932 |
+| Synthetic disabled Q&A endpoint | 4.814–4.993 | 4.999–5.115 |
+| Warm complete synthetic workflow | 85.16–86.34 | 88.94–92.99 |
+
+Retain the additional metadata and source checks despite the small endpoint
+cost. The full workflow comparison includes M2 verification and the new
+collection work, so it cannot isolate the attribution of that overhead.
+Each arm completed 63/63 normal jobs with full section coverage and 8/8
+metric matches, detected all 18 injected failures and retained 15 partial
+reports. Each candidate process produced one distinct brief against 21
+originally. All 120 synthetic Q&A requests per process remained disabled
+in the frozen evaluation. Passage search is separately tested. No conclusion
+about generated answers follows from the ranking improvements.
+
+### Regression gate
+
+`make check` passed with 460 Python and 41 React tests, 90.18% replacement
+line coverage and 76.07% branch coverage. Formatting, lint, type checking
+and production build passed. Six real PostgreSQL/Redis tests and one Chroma
+test skipped. Browser release tests were outside this run. The original
+baseline tag and all frozen v1 files are unchanged. No held-out scoring
+or model-quality evaluation was performed.
