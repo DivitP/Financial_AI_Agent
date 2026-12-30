@@ -15,7 +15,8 @@ from financial_ai.agents.models import AgentFinding, NumericClaim
 from financial_ai.analysis.technical import PricePoint, analyze_technical_regime
 from financial_ai.domain.models import Evidence, EvidenceKind, SourceTier
 from financial_ai.reporting import EvidenceBackedReportComposer, EvidenceLink
-from financial_ai.retrieval.index import ResearchIndex, SourceText
+from financial_ai.retrieval.index import ResearchIndex
+from financial_ai.retrieval.financial import lane_sources
 from financial_ai.storage.artifacts import FileSystemArtifactStore
 from financial_ai.workflow.failures import failure_reason
 from financial_ai.workflow.verification import (
@@ -130,23 +131,12 @@ class ResearchPipeline:
                         else SourceTier.REPUTABLE,
                     )
                     self.repository.add_evidence(evidence)
-                    warnings = (
-                        []
-                        if lane == "ohlcv"
-                        else self.index.index(
-                            SourceText(
-                                ticker=self.run["symbol"],
-                                run_id=self.run_id,
-                                evidence_id=evidence_id,
-                                source_url=source.url,
-                                kind="article" if lane == "news" else "filing",
-                                period="as retrieved",
-                                published_at=source.published_at,
-                                retrieved_at=source.retrieved_at,
-                                text=text,
-                            )
-                        )
-                    )
+                    projections = lane_sources(lane, self.run, evidence_id, source, text)
+                    warnings = self.index.index_many(projections)
+                    if lane == "statements" and len(projections) < len(
+                        source.payload.get("facts", [])
+                    ):
+                        warnings.append("Some statement dates could not be verified for search.")
                     payload = {
                         **source.payload,
                         "provider": source.provider,

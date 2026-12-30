@@ -98,3 +98,45 @@ it("shows quota exhaustion without retrying the model request", async () => {
   ).toBeVisible();
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
+
+it("sends UTC and reporting filters separately and restores hybrid fallback warnings", async () => {
+  const turn = {
+    id: 4,
+    question: "Revenue?",
+    answer: {
+      status: "passages",
+      message: "Search matches only.",
+      as_of: "2025-12-31T21:00:00Z",
+      filters: { period_end: "2024-12-31", kind: "statement", hybrid: true },
+      warnings: ["Using keyword search."],
+      claims: [],
+    },
+  };
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(new Response("[]"))
+    .mockResolvedValueOnce(new Response("event: complete\ndata: " + JSON.stringify(turn) + "\n\n"));
+  vi.stubGlobal("fetch", fetcher);
+  render(<ResearchChat runId="run" />);
+  fireEvent.change(screen.getByLabelText("Research question"), { target: { value: "Revenue?" } });
+  fireEvent.click(screen.getByText("Evidence filters and search method"));
+  fireEvent.change(screen.getByLabelText("Source type"), { target: { value: "statement" } });
+  fireEvent.change(screen.getByLabelText("Reporting period end"), {
+    target: { value: "2024-12-31" },
+  });
+  fireEvent.change(screen.getByLabelText("Available by (UTC)"), {
+    target: { value: "2025-12-31T21:00" },
+  });
+  fireEvent.click(screen.getByLabelText(/Include local vector/));
+  fireEvent.click(screen.getByText("Find passages without a model"));
+  expect(await screen.findByText("Using keyword search.")).toBeVisible();
+  expect(screen.getByText(/Period ending 2024-12-31/)).toBeVisible();
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+    question: "Revenue?",
+    period_end: "2024-12-31",
+    kind: "statement",
+    as_of: "2025-12-31T21:00:00.000Z",
+    passages_only: true,
+    hybrid: true,
+  });
+});

@@ -195,7 +195,7 @@ def create_app(database_path: Path | str | None = None) -> FastAPI:
     async def ask_question(run_id: UUID, payload: Question):
         run = _run_or_error(repository, run_id)
         try:
-            answer = await app.state.qa.answer(run_id, run["symbol"], payload.question)
+            answer = await app.state.qa.answer(run_id, run["symbol"], payload)
         except QuotaExceeded:
             raise
         except AnswerRejected:
@@ -211,7 +211,7 @@ def create_app(database_path: Path | str | None = None) -> FastAPI:
         with database.transaction() as connection:
             cursor = connection.execute(
                 "INSERT INTO qa_history(run_id, question, answer_json, created_at) VALUES (?, ?, ?, ?)",
-                (str(run_id), payload.question, json.dumps(answer), answer["as_of"]),
+                (str(run_id), payload.question, json.dumps(answer), datetime.now(UTC).isoformat()),
             )
             turn_id = cursor.lastrowid
 

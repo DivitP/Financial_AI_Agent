@@ -591,15 +591,29 @@ tbody tr:hover {
   display: grid;
   gap: var(--space-3);
 }
-.chat-form > button {
-  justify-self: start;
+.chat-form fieldset {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.chat-form summary {
+  cursor: pointer;
+}
+.chat-form input[type="checkbox"] {
+  width: auto;
+}
+.chat-form .actions {
+  margin: 0;
 }
 @media (max-width: 700px) {
   .evidence-list {
     grid-template-columns: 1fr;
   }
-  .chat-form > button {
-    width: 100%;
+  .chat-form .actions {
+    flex-direction: column;
   }
 }
 @media (min-width: 701px) and (max-width: 1000px) {

@@ -7,12 +7,23 @@ type Citation = {
   section: string;
   excerpt: string;
   published_at: string;
+  retrieved_at?: string;
+  provider?: string;
+  period?: string;
+  kind?: string;
 };
 type Claim = { text: string; citation: Citation };
 type Turn = {
   id: number;
   question: string;
-  answer: { status: string; message: string; claims: Claim[] };
+  answer: {
+    status: string;
+    message: string;
+    claims: Claim[];
+    as_of?: string;
+    warnings?: string[];
+    filters?: { kind?: string; period_end?: string; hybrid: boolean };
+  };
 };
 
 export function ResearchChat({ runId }: { runId: string }) {
@@ -44,6 +55,15 @@ export function ResearchChat({ runId }: { runId: string }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (pending || question.trim().length < 3) return;
+    const form = new FormData(event.currentTarget as HTMLFormElement);
+    const cutoff = form.get("cutoff");
+    const asOf = cutoff ? new Date(String(cutoff) + "Z") : undefined;
+    if (asOf && (!Number.isFinite(asOf.valueOf()) || asOf.valueOf() > Date.now())) {
+      setError("Choose an evidence cutoff at or before the current UTC time.");
+      return;
+    }
+    const searchOnly =
+      (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "search";
     setPending(true);
     setPartial([]);
     setError("");
@@ -51,7 +71,14 @@ export function ResearchChat({ runId }: { runId: string }) {
       const response = await fetch(`/api/v1/research-runs/${runId}/qa`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Requested-With": "FinancialAI" },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({
+          question,
+          kind: form.get("kind") || undefined,
+          period_end: form.get("period") || undefined,
+          as_of: asOf?.toISOString(),
+          hybrid: form.has("hybrid"),
+          passages_only: searchOnly,
+        }),
       });
       if (!response.ok) {
         const failure = await response.json().catch(() => null);
@@ -118,7 +145,22 @@ export function ResearchChat({ runId }: { runId: string }) {
       {history.map((turn) => (
         <article key={turn.id}>
           <h3>{turn.question}</h3>
+          {turn.answer.filters && (
+            <small>
+              {[
+                turn.answer.filters.hybrid ? "Hybrid requested" : "Keyword search",
+                turn.answer.filters.kind,
+                turn.answer.filters.period_end && "Period ending " + turn.answer.filters.period_end,
+                "Evidence through " + turn.answer.as_of,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
+          )}
           <p>{turn.answer.message}</p>
+          {turn.answer.warnings?.map((w) => (
+            <p key={w}>{w}</p>
+          ))}
           {turn.answer.claims.map((claim, i) => (
             <CitedClaim key={i} claim={claim} />
           ))}
@@ -130,11 +172,7 @@ export function ResearchChat({ runId }: { runId: string }) {
         ))}
       </div>
       <p role="status" aria-atomic="true">
-        {pending
-          ? "Checking evidence…"
-          : history.length
-            ? "Saved answer available above. Each supported claim includes a source."
-            : ""}
+        {pending ? "Checking evidence…" : history.length ? "Saved results available above." : ""}
       </p>
       {error && <p role="alert">{error}</p>}
       <form className="chat-form" onSubmit={submit}>
@@ -152,7 +190,50 @@ export function ResearchChat({ runId }: { runId: string }) {
         <small id="question-help">
           Enter at least 3 characters. Answers require supporting evidence.
         </small>
-        <button disabled={pending || question.trim().length < 3}>Ask question</button>
+        <details>
+          <summary>Evidence filters and search method</summary>
+          <fieldset disabled={pending}>
+            <legend>Limit this run’s evidence</legend>
+            <label>
+              Source type
+              <select name="kind">
+                <option value="">All sources</option>
+                {["statement", "filing", "article", "quote", "instrument", "report", "release"].map(
+                  (kind) => (
+                    <option key={kind} value={kind}>
+                      {kind}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            <label>
+              Reporting period end
+              <input type="date" name="period" />
+            </label>
+            <label>
+              Available by (UTC)
+              <input type="datetime-local" name="cutoff" step="1" />
+            </label>
+            <small>
+              Both publication and collection must precede or equal the cutoff. Period end requires
+              an exact match.
+            </small>
+            <label>
+              <input type="checkbox" name="hybrid" /> Include local vector matches (hybrid)
+            </label>
+          </fieldset>
+        </details>
+        <div className="actions">
+          <button disabled={pending || question.trim().length < 3}>Ask question</button>
+          <button
+            className="secondary"
+            value="search"
+            disabled={pending || question.trim().length < 3}
+          >
+            Find passages without a model
+          </button>
+        </div>
       </form>
     </section>
   );
@@ -191,7 +272,16 @@ function CitedClaim({ claim }: { claim: Claim }) {
         <aside id={id} hidden={!open}>
           <p>{source.excerpt}</p>
           <small>
-            {source.published_at} · {source.evidence_id}
+            {[
+              source.provider,
+              source.kind,
+              source.period,
+              "Published " + source.published_at,
+              source.retrieved_at && "Collected " + source.retrieved_at,
+              source.evidence_id,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </small>
           <p>
             {/^https?:\/\//i.test(source.url) && (
