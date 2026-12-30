@@ -123,3 +123,131 @@ Six scaled-service tests and one optional Chroma test skipped. Browser release,
 real providers, trained embeddings and model weights were outside this run.
 The reserved 140 cases underwent structural checks only. No optimization or
 held-out scoring occurred.
+
+## Milestone 2 • 2026-12-30 • Financial correctness and reliability
+
+Reference `7c0f3e00bbf8f132f514cd8bfb9557baaad8df97`. Reproduce the paired
+development comparison after the public data setup in the [protocol](research-evaluation.md).
+
+```sh
+.venv/bin/python -m benchmarks.compare_development
+.venv/bin/python -m pytest --no-cov tests/test_milestone_financials.py tests/test_api.py tests/test_main.py
+make check
+```
+
+The comparison copies the current src tree and settings once, archives the
+reference from Git, checks equal lockfiles and runs the unchanged v1 harness
+in fresh processes with separate plotting caches. The local output directory
+`data/runtime/research/paired-20261230T110150739105Z/` contains input digests,
+per-query rankings, job outcomes and stage timings. Execution order was
+original/candidate, candidate/original, original/candidate on the same Mac.
+This is a local timing sample with possible background system load. Neither
+arm invoked models or live providers. No held-out scoring was performed.
+
+### M2.1 • SEC input and calculation ablation
+
+**Problem and hypothesis.** The source parser drops concepts expected by the
+mapper, while the mapper omits a computation despite available cash flow
+inputs. Fixing either component in isolation should recover different outputs.
+
+**Setup.** Run the frozen financial_probe on disposable exports of the
+reference with the shared domain/sec_concepts.py definitions. Replace only
+providers/sec.py for the parser arm or only analysis/sec_periods.py for
+the mapper arm. The combined arm is the current application. All arms use
+identical two-year company-facts records and expected values.
+
+| Arm | Normalized / 20 | Exact metric matches / 10 |
+|---|---:|---:|
+| Original | 10 | 4 |
+| Expanded parser alone | 20 | 8 |
+| Annual mapper alone | 10 | 6 |
+| Combined | 20 | 10 |
+
+**Decision.** Retain both. The parser recovers gross margin, operating margin,
+current ratio and stock compensation to revenue. The mapper adds free cash
+flow and its growth. The ten matches apply only to this fixture. They do not
+cover every field in the financial engine. A separate offline transport test
+exercised the live SEC adapter through the durable worker and report endpoint,
+including a non-UTC acceptance timestamp. No live issuer coverage claim follows.
+
+### M2.2 • Claim verification and temporal eligibility
+
+**Problem and hypothesis.** Evidence-link presence alone allowed writes after
+a saved value or its supporting evidence changed. Re-reading hashed source
+records and recomputing each calculation should catch disagreements.
+
+**Setup and results.** In separate fresh SQLite runs alter exactly one item
+immediately before report publication. The seven cases in
+`test_changed_snapshots_and_artifacts_cannot_publish` change unit, numeric
+value, display, evidence ID, source URL, artifact contents or technical trend.
+Replay the same test function on an original source export, omitting the two
+unused imports for the new mapper and benchmark. The original blocked only
+the unknown ID (1/7). The candidate blocked all seven and published no new
+report. Some original mutations affected only a snapshot, so six accepted
+jobs do not imply six incorrect rendered numbers.
+
+**Decision.** Retain the gate. New reports expose the exact input tags,
+accessions, dates and amounts via FastAPI and React. The verifier rejects
+future observations and claims and distinguishes periods, instruments, runs
+and units. Same-date source conflicts are withheld. Annual amounts use
+the latest eligible filing per field and label revisions. This does not
+independently audit upstream values or eliminate shared formula errors.
+
+### M2.3 • Repeatability and measured overhead
+
+**Problem and hypothesis.** UUID order changed the original brief. A fixed
+section order and active snapshot selection should stabilize the same evidence.
+Additional source reads and recomputation may add latency.
+
+| Pair | Warm median ms, original → candidate | Warm p95 ms, original → candidate | Distinct briefs per 21 runs |
+|---|---|---|---|
+| 1 | 84.20 → 88.13 | 89.83 → 95.47 | 21 → 1 |
+| 2 | 86.31 → 90.10 | 96.26 → 98.40 | 21 → 1 |
+| 3 | 86.17 → 90.13 | 93.85 → 98.27 | 20 → 1 |
+
+**Decision.** Retain the consistency and verification changes. Mean paired
+increase in warm medians was 3.89 ms. Resampling three paired process deltas
+using the frozen estimate function gave a descriptive 95% interval of
+3.79–3.96 ms. Three pairs are too few to extrapolate that interval. The report
+stage alone rose from 1.80–1.86 ms to 6.06–6.17 ms. Serial throughput fell
+from 11.25–11.74 to 10.85–11.20 runs/s. This is an explicit cost of the
+combined changes. There is no speedup claim. The cold range was 6.26–6.43 s
+original and 6.37–6.55 s candidate. Model calls and inference charges were
+zero in both arms. Actual model token efficiency remains untested.
+
+Both arms completed 63/63 normal jobs with all eight expected sections and
+eight checked snapshot values. Both detected all 18 injected outages and
+kept 15 partial reports. All development rankings and retrieval metrics
+were unchanged, including the 30 cases from each public benchmark. All
+synthetic Q&A requests still returned disabled. No retrieval or model
+quality improvement is attributed to this milestone.
+
+### M2.4 • Cancellation and legacy behavior
+
+**Problem and hypothesis.** A job cancellation could leave its run pending,
+and a late failure could overwrite a cancellation. Share one transactional
+state change and condition final transitions on an active job.
+
+**Results and decision.** Retain the shared transition. The original pending
+run after job cancellation is now cancelled. Tests also cover a timeout after
+cancellation, duplicate retries, final-step cancellation and recovery after
+supersession. A first retry implementation raised the API exception inside
+the transaction and returned 500 for a duplicate retry. Moving the conflict
+response outside restored HTTP 409, keeping admission atomic. These tests
+exercise SQLite. Real Redis and Postgres were unavailable.
+
+The legacy CLI now uses the grounded Flask assessment and historical report.
+Two former characterization expectations were intentionally replaced because
+they required provider-homepage citations and an unvalidated forecast image.
+Tests cover exact dataset links, chart compatibility, withheld forecasts and
+descriptive indicator labels for both legacy technical implementations.
+Experimental methods remain callable outside the published report.
+
+### Regression gate
+
+`make check` passed. 455 Python tests passed with seven optional skips,
+replacement coverage reached 90.08% lines and 75.82% branches, and 40 React
+tests passed. Lint, formatting, type checks and production build passed.
+Scaled services, Chroma, live providers, browser release tests and trained
+models were outside this run. The v1 benchmark files and Git baseline remain
+unchanged.

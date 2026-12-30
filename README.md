@@ -17,6 +17,10 @@ original worker and retrieval measurements from Git in a temporary directory.
 The [experiment log](docs/research-experiments.md) separates synthetic tests,
 public financial retrieval samples and unavailable model evaluations.
 
+In new reports, open **Report section → fundamentals → Filing inputs** to
+inspect the exact values, periods, filing dates and accessions behind a metric.
+See [verification and retry behavior](docs/replacement-workflow.md#verified-report-publication-v2).
+
 ## Start here
 
 | Mode | What you get | Requirements |
